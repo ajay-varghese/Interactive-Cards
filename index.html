@@ -192,12 +192,20 @@
               <!-- Empty Track Prompt (If active track has 0 lessons yet) -->
               <div id="s1-empty-track-box" class="hidden bg-[#182234] border border-[#243248] rounded-xl p-4 text-center space-y-3">
                 <p class="text-sm text-[#94A3B8]">No confirmed lessons uploaded in this section yet.</p>
-                <button
-                  id="btn-s1-add-lesson-track"
-                  class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors"
-                >
-                  + Add Lesson to This Section
-                </button>
+                <div class="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    id="btn-s1-add-lesson-track"
+                    class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors"
+                  >
+                    + Add Lesson to This Section
+                  </button>
+                  <button
+                    id="btn-s1-try-sample-track"
+                    class="px-4 py-2.5 rounded-xl bg-[#0B0F17] hover:bg-[#121826] border border-[#38BDF8]/50 hover:border-[#38BDF8] text-[#38BDF8] text-xs font-semibold transition-colors"
+                  >
+                    Try Practice Sample
+                  </button>
+                </div>
               </div>
 
               <button
@@ -2439,6 +2447,11 @@ Generate a downloadable .json file following this exact schema:
         document.getElementById('btn-s1-add-lesson-track').addEventListener('click', () => {
           state.s4Track = state.activeTrack;
           navigateTo('4');
+        });
+
+        document.getElementById('btn-s1-try-sample-track').addEventListener('click', () => {
+          buildUserUploadedTryOutPack();
+          startPracticeSession();
         });
 
         document.getElementById('btn-start-practice').addEventListener('click', () => startPracticeSession());
