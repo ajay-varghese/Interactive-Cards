@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ClassDrill — Interactive Voice & Listening Practice Runner</title>
+  <title>SaySo — Interactive Voice & Listening Practice Runner</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -60,7 +60,7 @@
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-bold text-base sm:text-lg tracking-tight text-[#F8FAFC] group-hover:text-[#38BDF8] transition-colors">ClassDrill</span>
+              <span class="font-bold text-base sm:text-lg tracking-tight text-[#F8FAFC] group-hover:text-[#38BDF8] transition-colors">SaySo</span>
               <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">v1.0</span>
             </div>
             <p id="header-subtitle" class="text-xs text-[#94A3B8] truncate max-w-[180px] sm:max-w-xs">Interactive Practice Runner</p>
@@ -104,13 +104,13 @@
               id="btn-zero-create"
               class="w-full sm:w-auto px-6 py-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold text-base shadow-lg transition-all"
             >
-              + Create Your First Course
+              + Create Your First Course &amp; Upload .json
             </button>
             <button
-              id="btn-load-sample"
-              class="w-full sm:w-auto px-5 py-4 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-[#38BDF8] font-medium text-sm transition-all"
+              id="btn-zero-sample"
+              class="w-full sm:w-auto px-5 py-4 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] hover:border-[#38BDF8] text-[#38BDF8] font-semibold text-sm sm:text-base transition-all"
             >
-              Try a 60-Second Sample Lesson (Spanish A1) &rarr;
+              Try Practice Sample
             </button>
           </div>
         </div>
@@ -464,7 +464,7 @@
           <!-- STEP 2: Upload .json File -->
           <div class="space-y-3">
             <span class="text-xs font-bold uppercase tracking-wider text-[#38BDF8] block">Step 2 &bull; Import Lesson</span>
-            <p class="text-xs text-[#94A3B8]">Upload the <strong>.json</strong> file created by the model. It will be saved immediately using the Lesson Type, Title, and Date selected above.</p>
+            <p class="text-xs text-[#94A3B8]">Upload the <strong>.json</strong> file created by the model, review its topics and cards below, and tap <strong>Save Lesson to Course</strong>.</p>
             <div>
               <input id="s4-json-file-input" type="file" accept=".json,application/json" class="hidden" />
               <button
@@ -473,6 +473,49 @@
               >
                 <span>Upload .json File</span>
               </button>
+            </div>
+
+            <!-- Staged Upload Review & Save Box -->
+            <div id="s4-staged-upload-box" class="hidden bg-[#182234] border border-[#38BDF8]/60 rounded-xl p-4 space-y-3 shadow-lg">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-[#22C55E]">Ready to Save</span>
+                <span id="s4-staged-file-name" class="text-[11px] text-[#94A3B8] truncate max-w-[180px]"></span>
+              </div>
+              <div class="space-y-2">
+                <div id="s4-staged-summary" class="text-sm font-bold text-[#F8FAFC]"></div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] text-[#94A3B8]">Save into:</span>
+                  <button
+                    id="btn-staged-track-daily"
+                    type="button"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors"
+                  >
+                    Classroom Lesson
+                  </button>
+                  <button
+                    id="btn-staged-track-book"
+                    type="button"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors"
+                  >
+                    Textbook Lesson
+                  </button>
+                </div>
+                <div id="s4-staged-topics" class="flex flex-wrap gap-1.5 pt-1"></div>
+              </div>
+              <div class="flex items-center gap-2 pt-1">
+                <button
+                  id="btn-save-staged-json"
+                  class="flex-1 py-3.5 px-4 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#0B0F17] text-xs sm:text-sm font-bold shadow-lg transition-colors"
+                >
+                  Save Lesson to Course
+                </button>
+                <button
+                  id="btn-discard-staged-json"
+                  class="py-3.5 px-4 rounded-xl bg-[#0B0F17] hover:bg-[#121826] border border-[#243248] text-xs font-semibold text-[#94A3B8] hover:text-white transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -501,7 +544,7 @@
           </div>
         </div>
 
-        <!-- Backup, Export & Sample Pack Utility Card -->
+        <!-- Backup, Sharing & Sample Pack Utility Card -->
         <div class="bg-[#121826] border border-[#243248] rounded-2xl p-5 space-y-3">
           <span class="text-xs font-semibold uppercase tracking-wider text-[#94A3B8] block">Backup, Sharing &amp; Storage</span>
           <p class="text-xs text-[#94A3B8]">
@@ -516,9 +559,15 @@
             </button>
             <button
               id="btn-s4-load-sample"
-              class="py-2.5 px-4 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs font-semibold text-[#38BDF8]"
+              class="py-2.5 px-4 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#38BDF8]/40 text-xs font-semibold text-[#38BDF8]"
             >
-              + Load Spanish A1 Sample
+              + Load Sample Lesson
+            </button>
+            <button
+              id="btn-reset-storage"
+              class="py-2.5 px-4 rounded-xl bg-[#182234] hover:bg-[#EF4444]/20 border border-[#243248] hover:border-[#EF4444]/50 text-xs font-semibold text-[#EF4444]"
+            >
+              Reset Stored Data
             </button>
           </div>
         </div>
@@ -572,6 +621,7 @@
         selectedUnitId: 'ALL',
         selectedTopic: 'ALL',
         s4Track: 'daily_session',
+        stagedUpload: null,
         cardProgress: {},
         audioBlobUrls: {},
         runner: {
@@ -704,52 +754,77 @@
       function migrateIndigoTypo(courses) {
         let changed = false;
         courses.forEach((course) => {
-          (course.units || []).forEach((unit) => {
-            (unit.cards || []).forEach((card) => {
-              if (card.front && card.front.includes('Indigo')) {
-                card.front = card.front.replace(/Indigo/g, 'Indian');
-                changed = true;
-              }
-              if (card.back && card.back.includes('Indigo')) {
-                card.back = card.back.replace(/Indigo/g, 'indio');
-                changed = true;
-              }
-              if (card.spoken_text && card.spoken_text.includes('Indigo')) {
-                card.spoken_text = card.spoken_text.replace(/Indigo/g, 'indio');
-                changed = true;
+          if (Array.isArray(course.units)) {
+            const beforeLen = course.units.length;
+            course.units = course.units.filter((u) => u.unit_id !== 'spanish_a1_day1_pack');
+            if (course.units.length !== beforeLen) changed = true;
+
+            course.units.forEach((u) => {
+              if (u.unit_id === 'spanish_a1_day_1' && Array.isArray(u.cards)) {
+                const filteredCards = u.cards.filter((c) => c.id !== 'spanish_a1_d1_c11');
+                if (filteredCards.length !== u.cards.length) {
+                  u.cards = filteredCards;
+                  changed = true;
+                }
+                u.cards.forEach((c) => {
+                  if (c.id === 'spanish_a1_d1_c6') {
+                    if (c.front && c.front.includes('Soy Indigo')) {
+                      c.front = c.front.replace(/Soy Indigo/g, 'Soy Indio');
+                      changed = true;
+                    }
+                    if (c.back && c.back.includes('Soy Indigo')) {
+                      c.back = c.back.replace(/Soy Indigo/g, 'Soy Indio');
+                      changed = true;
+                    }
+                    if (c.spoken_text && c.spoken_text.includes('Soy Indigo')) {
+                      c.spoken_text = c.spoken_text.replace(/Soy Indigo/g, 'Soy Indio');
+                      changed = true;
+                    }
+                  }
+                });
               }
             });
-          });
+          }
         });
         return changed;
       }
 
       function loadState() {
-        let parsed = null;
+        let loaded = false;
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) parsed = JSON.parse(raw);
-        } catch (e) {
-          // Ignore localStorage read error
-        }
-
-        if (!parsed && window.name && window.name.startsWith('CD_STATE:')) {
-          try {
-            parsed = JSON.parse(window.name.slice('CD_STATE:'.length));
-          } catch (e) {
-            // Ignore window.name parse error
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.courses)) {
+              state.courses = parsed.courses;
+              state.activeCourseId = parsed.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
+              state.activeTrack = parsed.activeTrack || 'daily_session';
+              state.selectedUnitId = parsed.selectedUnitId || 'ALL';
+              state.selectedTopic = parsed.selectedTopic || 'ALL';
+              state.cardProgress = parsed.cardProgress || {};
+              loaded = state.courses.length > 0;
+            }
           }
+        } catch (e) {}
+
+        if (!loaded) {
+          try {
+            if (window.name && window.name.startsWith('CD_STATE:')) {
+              const parsed = JSON.parse(window.name.slice('CD_STATE:'.length));
+              if (parsed && Array.isArray(parsed.courses)) {
+                state.courses = parsed.courses;
+                state.activeCourseId = parsed.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
+                state.activeTrack = parsed.activeTrack || 'daily_session';
+                state.selectedUnitId = parsed.selectedUnitId || 'ALL';
+                state.selectedTopic = parsed.selectedTopic || 'ALL';
+                state.cardProgress = parsed.cardProgress || {};
+              }
+            }
+          } catch (e) {}
         }
 
-        if (parsed && Array.isArray(parsed.courses)) {
-          state.courses = parsed.courses;
-          const fixed = migrateIndigoTypo(state.courses);
-          state.activeCourseId = parsed.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
-          state.activeTrack = parsed.activeTrack || 'daily_session';
-          state.selectedUnitId = parsed.selectedUnitId || 'ALL';
-          state.selectedTopic = parsed.selectedTopic || 'ALL';
-          state.cardProgress = parsed.cardProgress || {};
-          if (fixed) saveState();
+        if (migrateIndigoTypo(state.courses)) {
+          saveState();
         }
       }
 
@@ -764,25 +839,17 @@
         };
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch (e) {
-          // Ignore quota error
-        }
+        } catch (e) {}
         try {
           window.name = 'CD_STATE:' + JSON.stringify(payload);
-        } catch (e) {
-          // Ignore window.name error
-        }
+        } catch (e) {}
         saveStateToIDB(payload);
       }
 
       function saveSessionSnapshot() {
-        if (state.screen !== '2' || !state.runner.queue.length) return;
+        if (!state.runner.queue || state.runner.queue.length === 0) return;
         const snap = {
-          courseId: state.activeCourseId,
-          track: state.activeTrack,
-          unitId: state.selectedUnitId,
-          topic: state.selectedTopic,
-          queueIds: state.runner.queue.map((c) => c.id),
+          queue: state.runner.queue,
           index: state.runner.index,
           revealed: state.runner.revealed,
           sessionGotIt: state.runner.sessionGotIt,
@@ -792,18 +859,14 @@
         };
         try {
           sessionStorage.setItem(RESUME_KEY, JSON.stringify(snap));
-        } catch (e) {
-          // Ignore sessionStorage error
-        }
+        } catch (e) {}
         saveSessionSnapshotToIDB(snap);
       }
 
       function clearSessionSnapshot() {
         try {
           sessionStorage.removeItem(RESUME_KEY);
-        } catch (e) {
-          // Ignore
-        }
+        } catch (e) {}
         saveSessionSnapshotToIDB(null);
       }
 
@@ -812,47 +875,141 @@
         try {
           const raw = sessionStorage.getItem(RESUME_KEY);
           if (raw) snap = JSON.parse(raw);
-        } catch (e) {
-          // Ignore
-        }
+        } catch (e) {}
+
         if (!snap) {
           try {
             const db = await openMediaDB();
-            snap = await new Promise((resolve) => {
+            snap = await new Promise((resolve, reject) => {
               const tx = db.transaction(STATE_STORE, 'readonly');
               const req = tx.objectStore(STATE_STORE).get('active_session');
               req.onsuccess = () => resolve(req.result || null);
-              req.onerror = () => resolve(null);
+              req.onerror = (e) => reject(e.target.error);
             });
-          } catch (e) {
-            // Ignore
-          }
+          } catch (e) {}
         }
-        if (!snap || !Array.isArray(snap.queueIds) || snap.queueIds.length === 0) return false;
-        const course = state.courses.find((c) => c.course_id === snap.courseId) || getActiveCourse();
-        if (!course) return false;
 
-        const cardMap = {};
-        (course.units || []).forEach((u) => {
-          (u.cards || []).forEach((c) => {
-            cardMap[c.id] = { ...c, _unitTitle: u.title, _unitDate: u.date || '' };
-          });
-        });
-        const rebuiltQueue = snap.queueIds.map((id) => cardMap[id]).filter(Boolean);
-        if (rebuiltQueue.length === 0) return false;
+        if (snap && Array.isArray(snap.queue) && snap.queue.length > 0) {
+          state.runner.queue = snap.queue;
+          state.runner.index = Math.min(snap.index || 0, snap.queue.length - 1);
+          state.runner.revealed = Boolean(snap.revealed);
+          state.runner.sessionGotIt = snap.sessionGotIt || 0;
+          state.runner.sessionReview = snap.sessionReview || 0;
+          state.runner.topicStats = snap.topicStats || {};
+          state.runner.missedIds = Array.isArray(snap.missedIds) ? snap.missedIds : [];
+          return true;
+        }
+        return false;
+      }
 
-        state.activeCourseId = course.course_id;
-        state.activeTrack = snap.track || state.activeTrack;
-        state.selectedUnitId = snap.unitId || state.selectedUnitId;
-        state.selectedTopic = snap.topic || state.selectedTopic;
-        state.runner.queue = rebuiltQueue;
-        state.runner.index = Math.min(snap.index || 0, rebuiltQueue.length - 1);
-        state.runner.revealed = Boolean(snap.revealed);
-        state.runner.sessionGotIt = snap.sessionGotIt || 0;
-        state.runner.sessionReview = snap.sessionReview || 0;
-        state.runner.topicStats = snap.topicStats || {};
-        state.runner.missedIds = snap.missedIds || [];
-        return true;
+      function normalizeCardSchema(rawCard, index) {
+        const c = rawCard || {};
+        const rawType = (c.type || 'recall').toString().trim().toLowerCase();
+        let normalizedType = 'recall';
+        if (rawType === 'rule_check' || rawType === 'rule') normalizedType = 'rule_check';
+        else if (rawType === 'listening' || rawType === 'listening_dictation') normalizedType = 'listening_dictation';
+        else if (rawType === 'pronunciation' || rawType === 'speaking') normalizedType = 'pronunciation';
+
+        const topicVal = (c.topic || c.section || c.category || c.chapter || c.subtopic || 'General').toString().trim();
+        const frontVal = (c.front || c.prompt || c.question || '').toString().trim();
+        const backVal = (c.back || c.answer || '').toString().trim();
+        const spokenVal = (c.spoken_text || c.audio_cue || '').toString().trim();
+        const noteVal = (c.note || c.rule_or_note || c.explanation || '').toString().trim();
+
+        return {
+          id: (c.id || `card_${Date.now()}_${index}`).toString(),
+          topic: topicVal || 'General',
+          type: normalizedType,
+          front: frontVal,
+          back: backVal,
+          spoken_text: spokenVal,
+          note: noteVal,
+          audio_file: c.audio_file || '',
+          requires_voice: typeof c.requires_voice === 'boolean' ? c.requires_voice : undefined
+        };
+      }
+
+      function parseAndValidateJsonUpload(jsonStr, fileName = 'lesson.json', overrides = {}) {
+        let data = null;
+        try {
+          data = JSON.parse(jsonStr);
+        } catch (e) {
+          showErrorModal('Invalid JSON syntax:\n' + e.message);
+          return null;
+        }
+
+        // Full Workspace Backup Import
+        if (data && Array.isArray(data.courses)) {
+          return {
+            kind: 'backup',
+            fileName,
+            rawText: jsonStr,
+            summary: `Full Workspace Backup (${data.courses.length} course(s))`,
+            topics: []
+          };
+        }
+
+        const rawCards =
+          data && data.unit && Array.isArray(data.unit.cards)
+            ? data.unit.cards
+            : data && Array.isArray(data.cards)
+              ? data.cards
+              : null;
+
+        if (!data || typeof data !== 'object' || !data.unit || !rawCards) {
+          showErrorModal(
+            'JSON must include a "unit" object and a "cards" array.\n\nExample:\n{\n  "course_name": "Spanish A1",\n  "language_code": "es-ES",\n  "unit": {\n    "track": "daily_session",\n    "title": "Day 1",\n    "cards": [ ... ]\n  }\n}'
+          );
+          return null;
+        }
+
+        if (rawCards.length === 0) {
+          showErrorModal('The "cards" array cannot be empty.');
+          return null;
+        }
+
+        const normalizedCards = [];
+        for (let i = 0; i < rawCards.length; i++) {
+          const norm = normalizeCardSchema(rawCards[i], i);
+          if (!norm.front || !norm.back) {
+            showErrorModal(`Card #${i + 1} is missing a required question ("front"/"prompt") or answer ("back"/"answer") field.`);
+            return null;
+          }
+          normalizedCards.push(norm);
+        }
+
+        const rawTrack = (data.unit.track || data.track || '').toString().trim().toLowerCase();
+        const isBookTrack =
+          rawTrack === 'book_unit' ||
+          rawTrack.includes('book') ||
+          rawTrack.includes('textbook') ||
+          fileName.toLowerCase().includes('book') ||
+          fileName.toLowerCase().includes('textbook');
+        const unitTrack =
+          overrides.track === 'book_unit'
+            ? 'book_unit'
+            : rawTrack
+              ? isBookTrack
+                ? 'book_unit'
+                : 'daily_session'
+              : overrides.track || 'daily_session';
+
+        const unitTitle =
+          (overrides.hasCustomTitle && overrides.title && overrides.title.trim()) ||
+          (data.unit.title && data.unit.title.trim()) ||
+          (overrides.title && overrides.title.trim()) ||
+          'Untitled Lesson';
+        const topics = Array.from(new Set(normalizedCards.map((c) => c.topic).filter(Boolean)));
+
+        return {
+          kind: 'unit',
+          fileName,
+          rawText: jsonStr,
+          unitTrack,
+          unitTitle,
+          cardCount: normalizedCards.length,
+          topics
+        };
       }
 
       function escapeHtml(str) {
@@ -953,7 +1110,8 @@
 
       function shouldShowVoicePractice(card) {
         if (!card) return false;
-        if (card.type === 'listening_dictation' || card.type === 'Listening') return false;
+        if (typeof card.requires_voice === 'boolean') return card.requires_voice;
+        if (card.type === 'listening_dictation' || card.type === 'Listening' || card.type === 'listening') return false;
         if (typeof card.spoken_text === 'string' && card.spoken_text.trim().length > 0) return true;
         const promptLower = (card.front || '').toLowerCase();
         if (promptLower.includes('pronounce') || promptLower.includes('say ') || promptLower.includes('speak')) {
@@ -963,38 +1121,35 @@
       }
 
       function stopAllAudioPlayback() {
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-        }
+        try {
+          if (window.speechSynthesis) {
+            window.speechSynthesis.cancel();
+          }
+        } catch (e) {}
         if (state.runner.activeAudioEl) {
           try {
             state.runner.activeAudioEl.pause();
             state.runner.activeAudioEl.currentTime = 0;
-          } catch (e) {
-            // Ignore
-          }
+          } catch (e) {}
           state.runner.activeAudioEl = null;
         }
       }
 
       function speakCardCue(card, rate = 1.0) {
+        if (!card) return;
         stopAllAudioPlayback();
-        const course = getActiveCourse();
-        const lang = (course && course.language_code) || 'es-ES';
 
         if (card.audio_file && state.audioBlobUrls[card.audio_file]) {
           const audio = new Audio(state.audioBlobUrls[card.audio_file]);
           audio.playbackRate = rate;
           state.runner.activeAudioEl = audio;
-          audio.play().catch(() => {
-            showToast('Tap Play again to enable audio playback.');
-          });
+          audio.play().catch(() => showToast('Could not play attached audio file.'));
           return;
         }
 
         const textToSpeak = (card.spoken_text || card.back || '').trim();
         if (!textToSpeak) {
-          showToast('No spoken phrase defined for this card.');
+          showToast('No spoken text available for this card.');
           return;
         }
 
@@ -1003,30 +1158,30 @@
           return;
         }
 
-        const utterance = new SpeechSynthesisUtterance(textToSpeak);
-        utterance.lang = lang;
-        utterance.rate = rate;
+        const course = getActiveCourse();
+        const lang = (course && course.language_code) || 'es-ES';
+        const utter = new SpeechSynthesisUtterance(textToSpeak);
+        utter.lang = lang;
+        utter.rate = rate;
         const voices = window.speechSynthesis.getVoices();
-        const matchedVoice =
-          voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith(lang.split('-')[0].toLowerCase()));
-        if (matchedVoice) {
-          utterance.voice = matchedVoice;
-        }
-        window.speechSynthesis.speak(utterance);
+        const matchingVoice =
+          voices.find((v) => v.lang && v.lang.toLowerCase() === lang.toLowerCase()) ||
+          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+        if (matchingVoice) utter.voice = matchingVoice;
+        window.speechSynthesis.speak(utter);
       }
 
       function stopActiveRecordingStream() {
         const r = state.runner;
-        if (r.mediaRecorder && r.isRecording) {
+        if (r.mediaRecorder && r.mediaRecorder.state !== 'inactive') {
           try {
             r.mediaRecorder.stop();
-          } catch (e) {
-            // Ignore
-          }
+          } catch (e) {}
         }
         if (r.mediaStream) {
-          r.mediaStream.getTracks().forEach((t) => t.stop());
+          try {
+            r.mediaStream.getTracks().forEach((t) => t.stop());
+          } catch (e) {}
           r.mediaStream = null;
         }
         r.isRecording = false;
@@ -1035,14 +1190,8 @@
       async function togglePronunciationRecording() {
         const r = state.runner;
         if (r.isRecording) {
-          if (r.mediaRecorder) {
-            try {
-              r.mediaRecorder.stop();
-            } catch (e) {
-              stopActiveRecordingStream();
-              renderRunnerCard();
-            }
-          }
+          stopActiveRecordingStream();
+          renderRunnerCard();
           return;
         }
 
@@ -1051,33 +1200,21 @@
           return;
         }
 
+        stopAllAudioPlayback();
         saveState();
         saveSessionSnapshot();
 
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true }
+          });
           r.micPermissionState = 'granted';
           r.mediaStream = stream;
           r.recordedChunks = [];
-          if (r.tempClipUrl) {
-            URL.revokeObjectURL(r.tempClipUrl);
-            r.tempClipUrl = null;
-          }
-          r.autoPlayedClip = false;
 
-          await new Promise((resolve) => setTimeout(resolve, 120));
-
-          const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
-          const supportedMime =
-            typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported
-              ? preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || ''
-              : '';
-
-          const recorder = supportedMime
-            ? new MediaRecorder(stream, { mimeType: supportedMime })
-            : new MediaRecorder(stream);
-
-          r.mediaRecorder = recorder;
+          const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+          const supportedMime = mimeCandidates.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+          const recorder = supportedMime ? new MediaRecorder(stream, { mimeType: supportedMime }) : new MediaRecorder(stream);
 
           recorder.ondataavailable = (e) => {
             if (e.data && e.data.size > 0) {
@@ -1086,188 +1223,216 @@
           };
 
           recorder.onstop = () => {
-            const blobType = recorder.mimeType || 'audio/webm';
-            const blob = new Blob(r.recordedChunks, { type: blobType });
-            r.tempClipUrl = URL.createObjectURL(blob);
-            r.autoPlayedClip = false;
-            r.isRecording = false;
+            if (r.recordedChunks.length > 0) {
+              if (r.tempClipUrl) URL.revokeObjectURL(r.tempClipUrl);
+              const blob = new Blob(r.recordedChunks, { type: recorder.mimeType || 'audio/webm' });
+              r.tempClipUrl = URL.createObjectURL(blob);
+              r.autoPlayedClip = false;
+            }
             if (r.mediaStream) {
               r.mediaStream.getTracks().forEach((t) => t.stop());
               r.mediaStream = null;
             }
+            r.isRecording = false;
             renderRunnerCard();
-            r.autoPlayedClip = true;
           };
 
-          recorder.start(250);
+          r.mediaRecorder = recorder;
           r.isRecording = true;
           renderRunnerCard();
+          recorder.start();
         } catch (err) {
           stopActiveRecordingStream();
           if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
             r.micPermissionState = 'denied';
           }
           renderRunnerCard();
-          showToast('Microphone access was blocked or unavailable. Check browser site permissions.');
+          showToast('Could not start microphone recording. Check browser microphone permissions.');
         }
       }
 
-      function generateClassroomPrompt(course, title, date) {
-        const cName = course ? course.course_name : 'Spanish A1';
-        const cLang = course ? course.language_code : 'es-ES';
-        return `You are my ${cName} (${cLang}) tutor. I am uploading my raw classroom notes (image, PDF, or text) from "${title || 'Day 1'}" (${date || new Date().toISOString().slice(0, 10)}).
+      function generateClassroomPrompt(course, titleVal, dateVal) {
+        const courseName = (course && course.course_name) || 'Spanish A1';
+        const langCode = (course && course.language_code) || 'es-ES';
+        const unitTitle = (titleVal && titleVal.trim()) || 'Day 1';
+        const unitDate = (dateVal && dateVal.trim()) || new Date().toISOString().slice(0, 10);
 
-IMPORTANT TWO-STEP WORKFLOW:
-STEP 1 (DO NOT OUTPUT JSON YET):
-Carefully read my messy notes, fix any spelling/accent/grammar errors, organize everything into clear Topics, and present a clean bulleted summary of every phrase, rule, and vocabulary item you extracted. Ask me: "Please review this summary and reply 'Confirmed' (or tell me any corrections) before I generate your downloadable .json lesson file."
+        return `You are extracting a language practice lesson for SaySo from my classroom notes.
+
+STRICT SOURCE-ONLY RULE:
+- Extract ONLY topics, words, phrases, and grammar rules explicitly written in my uploaded notes.
+- Do NOT add outside vocabulary, extra greetings, or unmentioned examples.
+
+STEP 1 (FIRST RESPONSE — VERIFY ONLY, DO NOT OUTPUT JSON YET):
+Read my attached classroom notes and list every Topic, corrected foreign phrase, English meaning, and rule/pronunciation note in plain text. Ask me to reply "Confirmed" (or tell you what to fix).
 
 STEP 2 (ONLY AFTER I REPLY "Confirmed"):
-Generate a downloadable file named "${(title || 'lesson').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json" containing ONLY valid JSON matching this exact schema (no markdown fences inside the file):
-
+Generate a downloadable .json file following this exact schema:
 {
-  "course_name": "${cName}",
-  "language_code": "${cLang}",
+  "course_name": "${courseName}",
+  "language_code": "${langCode}",
   "unit": {
     "track": "daily_session",
-    "title": "${title || 'Day 1'}",
-    "date": "${date || new Date().toISOString().slice(0, 10)}",
+    "title": "${unitTitle}",
+    "date": "${unitDate}",
     "cards": [
       {
-        "id": "unique_card_id_1",
-        "topic": "Topic Name (e.g., Greetings & Introductions)",
-        "type": "recall",
-        "front": "Question or English prompt to translate/answer",
-        "back": "Exact target-language answer + brief explanation",
-        "spoken_text": "Pure target-language phrase to pronounce aloud",
-        "note": "Optional memory tip, gender/accent rule, or pronunciation note"
+        "id": "card_1",
+        "topic": "Topic Name from Notes",
+        "type": "recall | rule_check | listening_dictation",
+        "front": "Clear question or prompt",
+        "back": "Confirmed answer",
+        "spoken_text": "Exact target-language phrase to pronounce aloud",
+        "note": "Short pronunciation or grammar rule from notes"
       }
     ]
   }
-}
-
-Card Rules:
-- Group cards under 3 to 6 clean "topic" names.
-- Use "type": "recall" for translation/concept recall, "pronunciation" for speaking drills, and "listening_dictation" for listening comprehension.
-- Keep "spoken_text" strictly in ${cLang} without English parentheticals so text-to-speech pronounces it naturally.`;
+}`;
       }
 
-      function generateTextbookPrompt(course, title, date) {
-        const cName = course ? course.course_name : 'Spanish A1';
-        const cLang = course ? course.language_code : 'es-ES';
-        return `You are my ${cName} (${cLang}) textbook study assistant. I am uploading a textbook chapter or unit ("${title || 'Unit 1'}").
+      function generateTextbookPrompt(course, titleVal, dateVal) {
+        const courseName = (course && course.course_name) || 'Spanish A1';
+        const langCode = (course && course.language_code) || 'es-ES';
+        const unitTitle = (titleVal && titleVal.trim()) || 'Unit 1';
+        const unitDate = (dateVal && dateVal.trim()) || new Date().toISOString().slice(0, 10);
 
-IMPORTANT TWO-STEP WORKFLOW:
-STEP 1 (DO NOT OUTPUT JSON YET):
-Extract the key grammar rules, dialogues, vocabulary tables, and pronunciation drills from this textbook unit. Group them by Topic and show me a clear summary list first. Ask me: "Please review these extracted topics and reply 'Confirmed' (or share edits) before I generate your downloadable .json lesson file."
+        return `You are extracting a textbook lesson for SaySo from my uploaded textbook pages.
+
+STRICT SOURCE-ONLY RULE:
+- Extract ONLY concepts, vocabulary, dialogues, and rules explicitly present in the uploaded pages.
+- Do NOT invent outside examples or extra vocabulary.
+
+STEP 1 (FIRST RESPONSE — VERIFY ONLY, DO NOT OUTPUT JSON YET):
+Summarize every Topic, key phrase, translation, and grammar rule from the textbook pages in plain text. Ask me to reply "Confirmed" (or correct anything first).
 
 STEP 2 (ONLY AFTER I REPLY "Confirmed"):
-Generate a downloadable file named "${(title || 'unit_1').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json" containing ONLY valid JSON matching this exact schema:
-
+Generate a downloadable .json file following this exact schema:
 {
-  "course_name": "${cName}",
-  "language_code": "${cLang}",
+  "course_name": "${courseName}",
+  "language_code": "${langCode}",
   "unit": {
     "track": "book_unit",
-    "title": "${title || 'Unit 1'}",
-    "date": "${date || new Date().toISOString().slice(0, 10)}",
+    "title": "${unitTitle}",
+    "date": "${unitDate}",
     "cards": [
       {
-        "id": "unique_unit_card_1",
-        "topic": "Textbook Topic Name",
-        "type": "recall",
-        "front": "Prompt or question from the textbook chapter",
-        "back": "Target-language answer and concise grammar rule",
-        "spoken_text": "Pure target-language phrase for voice playback",
-        "note": "Optional grammar exception or pronunciation tip"
+        "id": "card_1",
+        "topic": "Textbook Section Topic",
+        "type": "recall | rule_check | listening_dictation",
+        "front": "Clear question or prompt",
+        "back": "Confirmed answer",
+        "spoken_text": "Exact target-language phrase to pronounce aloud",
+        "note": "Grammar or usage note from the textbook"
       }
     ]
   }
-}
-
-Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it cleanly.`;
+}`;
       }
 
-      function importJsonText(rawText, overrides = {}) {
-        let data;
+      function importJsonText(jsonStr, overrides = {}) {
+        let data = null;
         try {
-          data = JSON.parse(rawText);
-        } catch (err) {
-          showErrorModal('Invalid JSON syntax:\n' + err.message);
+          data = JSON.parse(jsonStr);
+        } catch (e) {
+          showErrorModal('Invalid JSON syntax:\n' + e.message);
           return false;
         }
 
-        // Full Workspace Backup Restore Support
+        // Full Workspace Backup Import
         if (data && Array.isArray(data.courses)) {
-          if (data.courses.length === 0) {
-            showErrorModal('The backup file contains 0 courses.');
-            return false;
-          }
           state.courses = data.courses;
           migrateIndigoTypo(state.courses);
-          state.activeCourseId = data.activeCourseId || data.courses[0].course_id;
-          state.cardProgress = data.cardProgress || state.cardProgress;
+          state.activeCourseId = data.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
+          state.cardProgress = data.cardProgress || {};
           saveState();
-          showToast(`Restored ${data.courses.length} course(s) from backup.`);
+          showToast(`Restored backup (${state.courses.length} course(s)).`);
           return true;
         }
 
-        // Single Lesson Unit Schema
-        if (!data || typeof data !== 'object' || !data.unit || !Array.isArray(data.unit.cards)) {
+        // Single Lesson Unit Schema (supports both standard { unit: { cards } } and v1.1 { unit, cards })
+        const rawCards =
+          data && data.unit && Array.isArray(data.unit.cards)
+            ? data.unit.cards
+            : data && Array.isArray(data.cards)
+              ? data.cards
+              : null;
+
+        if (!data || typeof data !== 'object' || !data.unit || !rawCards) {
           showErrorModal(
-            'JSON must include a "unit" object with a "cards" array.\n\nExample:\n{\n  "course_name": "Spanish A1",\n  "language_code": "es-ES",\n  "unit": {\n    "track": "daily_session",\n    "title": "Day 1",\n    "cards": [ ... ]\n  }\n}'
+            'JSON must include a "unit" object and a "cards" array.\n\nExample:\n{\n  "course_name": "Spanish A1",\n  "language_code": "es-ES",\n  "unit": {\n    "track": "daily_session",\n    "title": "Day 1",\n    "cards": [ ... ]\n  }\n}'
           );
           return false;
         }
 
-        if (data.unit.cards.length === 0) {
-          showErrorModal('The "unit.cards" array cannot be empty.');
+        if (rawCards.length === 0) {
+          showErrorModal('The "cards" array cannot be empty.');
           return false;
         }
 
-        for (let i = 0; i < data.unit.cards.length; i++) {
-          const c = data.unit.cards[i];
-          if (!c.front || !c.back) {
-            showErrorModal(`Card #${i + 1} is missing a required "front" or "back" field.`);
+        const normalizedCards = [];
+        for (let i = 0; i < rawCards.length; i++) {
+          const norm = normalizeCardSchema(rawCards[i], i);
+          if (!norm.front || !norm.back) {
+            showErrorModal(`Card #${i + 1} is missing a required question ("front"/"prompt") or answer ("back"/"answer") field.`);
             return false;
           }
-          if (!c.id) {
-            c.id = 'card_' + Date.now() + '_' + i;
-          }
-          if (!c.topic) {
-            c.topic = 'General';
-          }
-          if (!c.type) {
-            c.type = 'recall';
-          }
+          normalizedCards.push(norm);
         }
+
+        const jsonCourseName = (data.course_name || data.course_label || '').trim();
+        const jsonLangCode =
+          (data.language_code || (rawCards[0] && rawCards[0].audio_lang) || '').trim() || 'es-ES';
 
         let targetCourse = overrides.targetCourse || getActiveCourse();
         if (!targetCourse) {
-          const newCourseId = 'course_' + Date.now();
-          targetCourse = {
-            course_id: newCourseId,
-            course_name: data.course_name || 'Spanish A1',
-            language_code: data.language_code || 'es-ES',
-            units: []
-          };
-          state.courses.push(targetCourse);
-          state.activeCourseId = newCourseId;
+          const cName = jsonCourseName || 'My Language Course';
+          targetCourse = state.courses.find(
+            (c) => c.course_name.toLowerCase() === cName.toLowerCase()
+          );
+          if (!targetCourse) {
+            targetCourse = {
+              course_id: 'course_' + Date.now(),
+              course_name: cName,
+              language_code: jsonLangCode,
+              units: []
+            };
+            state.courses.push(targetCourse);
+          }
         }
 
-        const unitTrack = overrides.track || (data.unit.track === 'book_unit' ? 'book_unit' : 'daily_session');
-        const unitTitle = (overrides.title && overrides.title.trim()) || data.unit.title || 'Untitled Lesson';
-        const unitDate = (overrides.date && overrides.date.trim()) || data.unit.date || new Date().toISOString().slice(0, 10);
+        const rawTrack = (data.unit.track || data.track || '').toString().trim().toLowerCase();
+        const isBookTrack = rawTrack === 'book_unit' || rawTrack.includes('book') || rawTrack.includes('textbook');
+        const unitTrack =
+          overrides.track === 'book_unit' || overrides.track === 'daily_session'
+            ? overrides.track
+            : rawTrack
+              ? isBookTrack
+                ? 'book_unit'
+                : 'daily_session'
+              : 'daily_session';
+        const unitTitle =
+          (overrides.hasCustomTitle && overrides.title && overrides.title.trim()) ||
+          (data.unit.title && data.unit.title.trim()) ||
+          (overrides.title && overrides.title.trim()) ||
+          'Untitled Lesson';
+        const unitDate =
+          (data.unit.date && data.unit.date.trim()) ||
+          (overrides.date && overrides.date.trim()) ||
+          new Date().toISOString().slice(0, 10);
+        const rawUnitId = data.unit.unit_id || data.unit.id;
 
         const newUnit = {
-          unit_id: data.unit.unit_id || 'unit_' + Date.now(),
+          unit_id: rawUnitId || 'unit_' + Date.now(),
           track: unitTrack,
           title: unitTitle,
           date: unitDate,
-          cards: data.unit.cards
+          cards: normalizedCards
         };
 
         const existingIdx = targetCourse.units.findIndex(
-          (u) => u.track === unitTrack && u.title.toLowerCase() === unitTitle.toLowerCase()
+          (u) =>
+            (rawUnitId && u.unit_id === rawUnitId) ||
+            (u.track === unitTrack && u.title.toLowerCase() === unitTitle.toLowerCase())
         );
         if (existingIdx >= 0) {
           targetCourse.units[existingIdx] = newUnit;
@@ -1278,122 +1443,270 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
         migrateIndigoTypo(state.courses);
         state.activeCourseId = targetCourse.course_id;
         state.activeTrack = unitTrack;
+        state.s4Track = unitTrack;
         state.selectedUnitId = newUnit.unit_id;
         state.selectedTopic = 'ALL';
         saveState();
-        showToast(`Imported "${unitTitle}" (${newUnit.cards.length} cards) into ${targetCourse.course_name}!`);
+        showToast(`Saved "${unitTitle}" (${newUnit.cards.length} cards) into ${targetCourse.course_name}!`);
         return true;
       }
 
-      function buildAuthenticSpanishA1StarterPack() {
-        return {
-          course_name: 'Spanish A1',
-          language_code: 'es-ES',
+      function buildUserUploadedTryOutPack() {
+        const rawTryOutJson = {
+          schema_version: '1.1',
+          course_label: 'Spanish A1',
+          track: 'daily_session',
           unit: {
-            unit_id: 'spanish_a1_day1_pack',
-            track: 'daily_session',
-            title: 'Day 1 — Foundations & Greetings',
-            date: new Date().toISOString().slice(0, 10),
-            cards: [
-              {
-                id: 'spanish_a1_d1_c1',
-                topic: 'RAE & Alphabet Terms',
-                type: 'recall',
-                front: "What does the acronym 'RAE' stand for in your notes?",
-                back: 'Real Academia Española (Royal Spanish Academy)',
-                spoken_text: 'Real Academia Española',
-                note: 'Official authority regulating the Spanish language.'
-              },
-              {
-                id: 'spanish_a1_d1_c2',
-                topic: 'RAE & Alphabet Terms',
-                type: 'pronunciation',
-                front: 'How do you pronounce the special Spanish letter "ñ"?',
-                back: 'eñe (sounds like "ny" in canyon)',
-                spoken_text: 'eñe',
-                note: 'Example: España, mañana.'
-              },
-              {
-                id: 'spanish_a1_d1_c3',
-                topic: 'Greetings & Courtesy',
-                type: 'pronunciation',
-                front: 'How do you say "Good morning" in Spanish?',
-                back: 'Buenos días',
-                spoken_text: 'Buenos días',
-                note: 'Notice "días" is masculine plural, so it uses "Buenos".'
-              },
-              {
-                id: 'spanish_a1_d1_c4',
-                topic: 'Greetings & Courtesy',
-                type: 'pronunciation',
-                front: 'How do you say "Good afternoon / Good evening" in Spanish?',
-                back: 'Buenas tardes',
-                spoken_text: 'Buenas tardes',
-                note: '"Tardes" is feminine plural, so it uses "Buenas".'
-              },
-              {
-                id: 'spanish_a1_d1_c5',
-                topic: 'Greetings & Courtesy',
-                type: 'pronunciation',
-                front: 'How do you say "Nice to meet you" in Spanish?',
-                back: 'Mucho gusto',
-                spoken_text: 'Mucho gusto',
-                note: 'Reply with "Igualmente" (Likewise).'
-              },
-              {
-                id: 'spanish_a1_d1_c6',
-                topic: 'Self-Introduction',
-                type: 'pronunciation',
-                front: "How do you say 'I am Indian, from Karnataka' in Spanish?",
-                back: 'Soy indio, de Karnataka',
-                spoken_text: 'Soy indio, de Karnataka',
-                note: 'Feminine form: "Soy india, de Karnataka".'
-              },
-              {
-                id: 'spanish_a1_d1_c7',
-                topic: 'Self-Introduction',
-                type: 'pronunciation',
-                front: 'How do you ask "What is your name?" (informal) in Spanish?',
-                back: '¿Cómo te llamas?',
-                spoken_text: '¿Cómo te llamas?',
-                note: 'Literally "How do you call yourself?" — double "ll" sounds like "y".'
-              },
-              {
-                id: 'spanish_a1_d1_c8',
-                topic: 'Self-Introduction',
-                type: 'pronunciation',
-                front: 'How do you say "My name is..." in Spanish?',
-                back: 'Me llamo...',
-                spoken_text: 'Me llamo Carlos',
-                note: 'Follow directly with your first name.'
-              },
-              {
-                id: 'spanish_a1_d1_c9',
-                topic: 'Pronunciation Rules',
-                type: 'recall',
-                front: 'How is the letter "H" pronounced in Spanish words like "Hola" or "Hotel"?',
-                back: 'It is always silent! ("Hola" sounds like "oh-la")',
-                spoken_text: 'Hola, hotel',
-                note: 'Never aspirate the H like in English.'
-              },
-              {
-                id: 'spanish_a1_d1_c10',
-                topic: 'Pronunciation Rules',
-                type: 'pronunciation',
-                front: 'How does the letter "J" sound in Spanish (e.g., "José" or "Jueves")?',
-                back: 'Like a strong English "H" (throaty sound)',
-                spoken_text: 'José, jueves',
-                note: 'Same sound applies to "ge" and "gi" (gente, gimnasio).'
-              }
-            ]
-          }
+            id: 'spanish_a1_day_1',
+            sequence: 2,
+            title: 'Day 1',
+            date: '2026-12-14'
+          },
+          cards: [
+            {
+              id: 'spanish_a1_d1_c1',
+              type: 'recall',
+              topic: 'RAE & Alphabet Terms',
+              prompt: "What does the acronym 'RAE' stand for in your notes?",
+              answer: "Real Academia Española (written in notes as 'Real Academia de Espaniol')",
+              rule_or_note: "Corrected spelling uses 'Española' and 'ñ'.",
+              audio_cue: 'Real Academia Española',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'RAE -> Real Academia de Espaniol',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c2',
+              type: 'recall',
+              topic: 'RAE & Alphabet Terms',
+              prompt: "How do you say 'alphabets' in Spanish using the two terms from your notes?",
+              answer: 'abecedario / alfabeto',
+              rule_or_note: "Both terms appear in your notes for 'alphabets'.",
+              audio_cue: 'abecedario, alfabeto',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'abecedario / alfabeto (alphabets)',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c3',
+              type: 'rule_check',
+              topic: 'RAE & Alphabet Terms',
+              prompt: "Why is 'Real Academia de Espaniol' corrected to 'Real Academia Española', and how is the letter 'Ñ' pronounced?",
+              answer: "'Española' uses 'ñ' (pronounced 'enye') and matches feminine 'Academia'.",
+              rule_or_note: "In your alphabet list, 'ñ' is noted as 'enye'.",
+              audio_cue: 'eñe',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'RAE -> Real Academia de Espaniol; ñ - enye',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c4',
+              type: 'listening',
+              topic: 'RAE & Alphabet Terms',
+              prompt: 'Listen to the audio and state its English meaning.',
+              answer: 'alphabets',
+              rule_or_note: 'Spanish words: abecedario / alfabeto.',
+              audio_cue: 'abecedario, alfabeto',
+              audio_reveal: 'prompt',
+              requires_voice: false,
+              audio_lang: 'es-ES',
+              source_note: 'abecedario / alfabeto (alphabets)',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c5',
+              type: 'recall',
+              topic: 'Self-Introductions',
+              prompt: "How do you say 'I am called Ajay' in Spanish from your notes?",
+              answer: 'Me llamo Ajay',
+              rule_or_note: "Literally 'I call myself Ajay'; 'llamo' is noted with pronunciation '(yamo)'.",
+              audio_cue: 'Me llamo Ajay',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Me llamo Ajay (yamo) I myself called Ajay',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c6',
+              type: 'recall',
+              topic: 'Self-Introductions',
+              prompt: "How do you say 'I am Indian, from Karnataka' in Spanish?",
+              answer: 'Soy Indio, de Karnataka',
+              rule_or_note: "'Soy' = I am; 'de' = from.",
+              audio_cue: 'Soy Indio, de Karnataka',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Soy Indio, de Karnataka (I am) (from)',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c7',
+              type: 'recall',
+              topic: 'Self-Introductions',
+              prompt: "How do you say 'I live in Bangalore' in Spanish?",
+              answer: 'Vivo en Bangalore',
+              rule_or_note: "'Vivo' = I live; 'en' = in.",
+              audio_cue: 'Vivo en Bangalore',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Vivo en Bangalore (I live) (in)',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c8',
+              type: 'rule_check',
+              topic: 'Self-Introductions',
+              prompt: "In 'Me llamo Ajay', how does 'll' sound according to your notes, and what is the difference between 'de' and 'en'?",
+              answer: "'ll' is pronounced like 'y' ('yamo'); 'de' means 'from' and 'en' means 'in'.",
+              rule_or_note: "Use 'de' for origin ('de Karnataka') and 'en' for location ('en Bangalore').",
+              audio_cue: 'Me llamo Ajay',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Me llamo Ajay (yamo); Soy Indigo, de Karnataka; Vivo en Bangalore',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c9',
+              type: 'listening',
+              topic: 'Self-Introductions',
+              prompt: 'Listen to the audio and state its meaning in English.',
+              answer: 'I live in Bangalore',
+              rule_or_note: 'Spanish phrase: Vivo en Bangalore.',
+              audio_cue: 'Vivo en Bangalore',
+              audio_reveal: 'prompt',
+              requires_voice: false,
+              audio_lang: 'es-ES',
+              source_note: 'Vivo en Bangalore (I live) (in)',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c10',
+              type: 'recall',
+              topic: 'Vowels (Vocales)',
+              prompt: "What is the Spanish word for 'Vowels' and what are the five vowels listed in your notes?",
+              answer: 'Vocales: a, e, i, o, u',
+              rule_or_note: 'Pronounced in your notes as: aa, a, e, o, ou (you).',
+              audio_cue: 'a, e, i, o, u',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Vocales / Vowels - a, e, i, o, u',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c12',
+              type: 'rule_check',
+              topic: 'Vowels (Vocales)',
+              prompt: "How does the spelling of 'International' change in Spanish ('Internacional') according to your notes?",
+              answer: "The English 't' becomes 'c' in 'Internacional'.",
+              rule_or_note: 'Spelled letter-by-letter in your notes: i - n - t - e - r - n - a - c - i - o - n - a - l.',
+              audio_cue: 'Internacional',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'International -> Internacional',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c13',
+              type: 'listening',
+              topic: 'Vowels (Vocales)',
+              prompt: 'Listen to the audio and identify the Spanish word and its English meaning.',
+              answer: 'Internacional (International)',
+              rule_or_note: "Spelled with 'c' instead of 't'.",
+              audio_cue: 'Internacional',
+              audio_reveal: 'prompt',
+              requires_voice: false,
+              audio_lang: 'es-ES',
+              source_note: 'International -> Internacional',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c14',
+              type: 'recall',
+              topic: 'Syllable & Gender Basics',
+              prompt: "What do 'niño' and 'niña' mean in your notes?",
+              answer: "'niño' = girl and 'niña' = boy as written in your notes (standard Spanish: 'niño' = boy, 'niña' = girl).",
+              rule_or_note: "Note lists 'niño - Girl' and 'niña - Boy'; standard Spanish reverses these.",
+              audio_cue: 'niño, niña',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'niño - Girl / niña - Boy',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c15',
+              type: 'recall',
+              topic: 'Syllable & Gender Basics',
+              prompt: "Produce the syllable rows for 'N' and 'Ñ' from your notes.",
+              answer: 'Na, Ne, No, Ni, Nu and Ña, Ñe, Ño, Ñi, Ñu',
+              rule_or_note: 'Your notes also list Pa, Pe, Po, Pi, Pu above them.',
+              audio_cue: 'ña, ñe, ño, ñi, ñu',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Na Ne No Ni Nu / Ña Ñe Ño Ñi Ñu',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c16',
+              type: 'rule_check',
+              topic: 'Syllable & Gender Basics',
+              prompt: "How does adding the tilde (~) in 'Ñ' change the syllables compared to 'N'?",
+              answer: "It turns 'N' syllables (na, ne, no, ni, nu) into palatal 'Ñ' syllables (ña, ñe, ño, ñi, ñu).",
+              rule_or_note: "Ñ is a distinct letter in the Spanish alphabet ('enye').",
+              audio_cue: 'ña, ñe, ño, ñi, ñu',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Na Ne No Ni Nu / Ña Ñe Ño Ñi Ñu',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c17',
+              type: 'listening',
+              topic: 'Syllable & Gender Basics',
+              prompt: 'Listen to the audio and state its English meaning as written in your notes.',
+              answer: "Girl (as written in your notes for 'niño'; standard Spanish: Boy)",
+              rule_or_note: 'Word spoken: niño.',
+              audio_cue: 'niño',
+              audio_reveal: 'prompt',
+              requires_voice: false,
+              audio_lang: 'es-ES',
+              source_note: 'niño - Girl',
+              confirmed: true
+            },
+            {
+              id: 'spanish_a1_d1_c18',
+              type: 'recall',
+              topic: 'Two Vowels Together',
+              prompt: "List the two-vowel combinations from the 'Two Vowels Together' section of your notes.",
+              answer: 'ue, ie, ae, ua',
+              rule_or_note: 'Practiced with Pue, Pie, Pae, Pura.',
+              audio_cue: 'Pue, Pie, Pae, Pura',
+              audio_reveal: 'answer',
+              requires_voice: true,
+              audio_lang: 'es-ES',
+              source_note: 'Two Vowels together / Pue Pie Pae Pura',
+              confirmed: true
+            }
+          ]
         };
-      }
 
-      function loadStarterSamplePack() {
-        const sample = buildAuthenticSpanishA1StarterPack();
-        importJsonText(JSON.stringify(sample));
-        navigateTo('1');
+        importJsonText(JSON.stringify(rawTryOutJson), {
+          targetCourse: getActiveCourse() || undefined
+        });
       }
 
       function navigateTo(screenId) {
@@ -1489,18 +1802,21 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
         }
 
         const totalCardsInTrack = units.reduce((acc, u) => acc + (u.cards ? u.cards.length : 0), 0);
-        unitSelect.innerHTML =
-          `<option value="ALL" ${state.selectedUnitId === 'ALL' ? 'selected' : ''}>All Lessons (${units.length} ${
-            units.length === 1 ? 'unit' : 'units'
-          } • ${totalCardsInTrack} cards)</option>` +
-          units
-            .map(
-              (u) =>
-                `<option value="${escapeHtml(u.unit_id)}" ${
-                  state.selectedUnitId === u.unit_id ? 'selected' : ''
-                }>${escapeHtml(u.title)} (${u.cards ? u.cards.length : 0} cards)</option>`
-            )
-            .join('');
+        if (units.length === 1) {
+          state.selectedUnitId = units[0].unit_id;
+          unitSelect.innerHTML = `<option value="${escapeHtml(units[0].unit_id)}" selected>${escapeHtml(units[0].title)} (${units[0].cards ? units[0].cards.length : 0} cards)</option>`;
+        } else {
+          unitSelect.innerHTML =
+            `<option value="ALL" ${state.selectedUnitId === 'ALL' ? 'selected' : ''}>All Lessons (${units.length} units • ${totalCardsInTrack} cards)</option>` +
+            units
+              .map(
+                (u) =>
+                  `<option value="${escapeHtml(u.unit_id)}" ${
+                    state.selectedUnitId === u.unit_id ? 'selected' : ''
+                  }>${escapeHtml(u.title)} (${u.cards ? u.cards.length : 0} cards)</option>`
+              )
+              .join('');
+        }
 
         const selectedUnitObj = units.find((u) => u.unit_id === state.selectedUnitId);
         unitDateEl.textContent = selectedUnitObj && selectedUnitObj.date ? selectedUnitObj.date : '';
@@ -1600,11 +1916,13 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
         const typeLabelMap = {
           recall: 'Recall',
           pronunciation: 'Speaking',
+          rule_check: 'Rule Check',
+          listening: 'Listening',
           listening_dictation: 'Listening'
         };
         document.getElementById('runner-type-badge').textContent = typeLabelMap[card.type] || 'Practice';
 
-        const isListening = card.type === 'listening_dictation';
+        const isListening = card.type === 'listening_dictation' || card.type === 'listening';
         const promptAudioHtml = isListening
           ? `<div class="flex flex-wrap items-center gap-2.5 pt-1">
               <button id="btn-play-prompt-normal" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
@@ -1957,13 +2275,52 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
             ? generateClassroomPrompt(course, titleVal, dateVal)
             : generateTextbookPrompt(course, titleVal, dateVal);
 
+        const stagedBox = document.getElementById('s4-staged-upload-box');
+        if (state.stagedUpload) {
+          stagedBox.classList.remove('hidden');
+          document.getElementById('s4-staged-file-name').textContent = state.stagedUpload.fileName || '';
+          const btnStagedDaily = document.getElementById('btn-staged-track-daily');
+          const btnStagedBook = document.getElementById('btn-staged-track-book');
+          if (state.stagedUpload.kind === 'backup') {
+            document.getElementById('s4-staged-summary').textContent = state.stagedUpload.summary;
+            document.getElementById('s4-staged-topics').innerHTML = '';
+            btnStagedDaily.classList.add('hidden');
+            btnStagedBook.classList.add('hidden');
+          } else {
+            btnStagedDaily.classList.remove('hidden');
+            btnStagedBook.classList.remove('hidden');
+            const isBook = state.stagedUpload.unitTrack === 'book_unit';
+            btnStagedDaily.className = `px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+              !isBook
+                ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                : 'bg-[#0B0F17] border-[#243248] text-[#94A3B8] hover:text-white'
+            }`;
+            btnStagedBook.className = `px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+              isBook
+                ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                : 'bg-[#0B0F17] border-[#243248] text-[#94A3B8] hover:text-white'
+            }`;
+            const trackLabel = isBook ? 'Textbook' : 'Classroom';
+            document.getElementById('s4-staged-summary').textContent =
+              `${state.stagedUpload.unitTitle} (${trackLabel} • ${state.stagedUpload.cardCount} cards)`;
+            document.getElementById('s4-staged-topics').innerHTML = (state.stagedUpload.topics || [])
+              .map(
+                (t) =>
+                  `<span class="text-[11px] px-2 py-0.5 rounded-md bg-[#0B0F17] text-[#38BDF8] border border-[#243248]">${escapeHtml(t)}</span>`
+              )
+              .join('');
+          }
+        } else {
+          stagedBox.classList.add('hidden');
+        }
+
         const lessonsList = document.getElementById('s4-lessons-list');
         const countBadge = document.getElementById('s4-lesson-count-badge');
         const practiceCtaWrap = document.getElementById('s4-practice-cta-wrap');
 
         if (!course || !course.units || course.units.length === 0) {
           countBadge.textContent = '0 units';
-          lessonsList.innerHTML = `<p class="text-xs text-[#94A3B8] py-2">No lessons added yet. Copy the prompt above or load the Spanish A1 sample pack.</p>`;
+          lessonsList.innerHTML = `<p class="text-xs text-[#94A3B8] py-2">No lessons added yet. Copy the extraction prompt above or upload your confirmed .json file.</p>`;
           practiceCtaWrap.classList.add('hidden');
           return;
         }
@@ -1972,10 +2329,24 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
         practiceCtaWrap.classList.remove('hidden');
 
         lessonsList.innerHTML = course.units
-          .map(
-            (u) => `
-            <div class="bg-[#182234] border border-[#243248] rounded-xl p-3.5 flex items-center justify-between gap-3">
-              <div class="min-w-0">
+          .map((u) => {
+            const unitTopics = Array.from(
+              new Set((u.cards || []).map((c) => (c.topic || '').trim()).filter(Boolean))
+            );
+            const topicsHtml =
+              unitTopics.length > 0
+                ? `<div class="flex flex-wrap gap-1.5 mt-2">
+                    ${unitTopics
+                      .map(
+                        (t) =>
+                          `<span class="text-[11px] px-2 py-0.5 rounded-md bg-[#0B0F17] text-[#94A3B8] border border-[#243248]">${escapeHtml(t)}</span>`
+                      )
+                      .join('')}
+                  </div>`
+                : '';
+            return `
+            <div class="bg-[#182234] border border-[#243248] rounded-xl p-3.5 flex items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
                   <span class="font-semibold text-sm text-[#F8FAFC] truncate">${escapeHtml(u.title)}</span>
                   <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0B0F17] text-[#38BDF8] border border-[#243248]">
@@ -1985,6 +2356,7 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
                 <p class="text-xs text-[#94A3B8] mt-0.5">${u.cards ? u.cards.length : 0} cards ${
               u.date ? '• ' + escapeHtml(u.date) : ''
             }</p>
+                ${topicsHtml}
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <button data-practice-unit="${escapeHtml(u.unit_id)}" data-practice-track="${escapeHtml(
@@ -1999,8 +2371,8 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
                 </button>
               </div>
             </div>
-          `
-          )
+          `;
+          })
           .join('');
 
         lessonsList.querySelectorAll('button[data-practice-unit]').forEach((btn) => {
@@ -2028,7 +2400,10 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
         document.getElementById('brand-home').addEventListener('click', () => navigateTo('1'));
         document.getElementById('nav-create-top').addEventListener('click', () => navigateTo('4'));
         document.getElementById('btn-zero-create').addEventListener('click', () => navigateTo('4'));
-        document.getElementById('btn-load-sample').addEventListener('click', () => loadStarterSamplePack());
+        document.getElementById('btn-zero-sample').addEventListener('click', () => {
+          buildUserUploadedTryOutPack();
+          startPracticeSession();
+        });
 
         document.getElementById('s1-course-select').addEventListener('change', (e) => {
           state.activeCourseId = e.target.value;
@@ -2124,17 +2499,35 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
 
         document.getElementById('s4-track-daily').addEventListener('click', () => {
           state.s4Track = 'daily_session';
-          document.getElementById('s4-unit-title-input').value = 'Day 1';
+          const titleEl = document.getElementById('s4-unit-title-input');
+          if (!titleEl.value.trim() || titleEl.value.trim() === 'Unit 1') {
+            titleEl.value = 'Day 1';
+          }
+          if (state.stagedUpload && state.stagedUpload.kind === 'unit') {
+            state.stagedUpload.unitTrack = 'daily_session';
+          }
           renderScreen4();
         });
 
         document.getElementById('s4-track-book').addEventListener('click', () => {
           state.s4Track = 'book_unit';
-          document.getElementById('s4-unit-title-input').value = 'Unit 1';
+          const titleEl = document.getElementById('s4-unit-title-input');
+          if (!titleEl.value.trim() || titleEl.value.trim() === 'Day 1') {
+            titleEl.value = 'Unit 1';
+          }
+          if (state.stagedUpload && state.stagedUpload.kind === 'unit') {
+            state.stagedUpload.unitTrack = 'book_unit';
+          }
           renderScreen4();
         });
 
-        document.getElementById('s4-unit-title-input').addEventListener('input', () => renderScreen4());
+        document.getElementById('s4-unit-title-input').addEventListener('input', (e) => {
+          if (state.stagedUpload && state.stagedUpload.kind === 'unit') {
+            state.stagedUpload.unitTitle = e.target.value.trim() || 'Untitled Lesson';
+            state.stagedUpload.hasCustomTitle = true;
+          }
+          renderScreen4();
+        });
         document.getElementById('s4-unit-date-input').addEventListener('change', () => renderScreen4());
 
         document.getElementById('btn-copy-ai-prompt').addEventListener('click', () => {
@@ -2166,17 +2559,68 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
         fileInput.addEventListener('change', (e) => {
           const file = e.target.files && e.target.files[0];
           if (!file) return;
+          const enteredTitle = document.getElementById('s4-unit-title-input').value.trim();
+          const isDefaultPlaceholder = enteredTitle === 'Day 1';
+          const isCustomTitle = enteredTitle.length > 0 && !isDefaultPlaceholder;
           const reader = new FileReader();
           reader.onload = (ev) => {
-            const ok = importJsonText(ev.target.result, {
-              targetCourse: getActiveCourse(),
+            const staged = parseAndValidateJsonUpload(ev.target.result, file.name, {
               track: state.s4Track,
-              title: document.getElementById('s4-unit-title-input').value,
-              date: document.getElementById('s4-unit-date-input').value
+              title: enteredTitle,
+              hasCustomTitle: isCustomTitle
             });
-            if (ok) renderScreen4();
+            if (staged) {
+              staged.hasCustomTitle = isCustomTitle;
+              state.stagedUpload = staged;
+              if (staged.kind === 'unit') {
+                state.s4Track = staged.unitTrack;
+                if (!isCustomTitle) {
+                  document.getElementById('s4-unit-title-input').value = staged.unitTitle;
+                }
+              }
+              renderScreen4();
+              showToast(`Loaded "${file.name}" — review and tap Save Lesson to Course.`);
+            }
           };
           reader.readAsText(file);
+        });
+
+        document.getElementById('btn-save-staged-json').addEventListener('click', () => {
+          if (!state.stagedUpload) return;
+          const chosenTrack =
+            state.stagedUpload.kind === 'unit' ? state.stagedUpload.unitTrack : state.s4Track;
+          const finalTitle = document.getElementById('s4-unit-title-input').value.trim();
+          const ok = importJsonText(state.stagedUpload.rawText, {
+            targetCourse: getActiveCourse(),
+            track: chosenTrack,
+            title: finalTitle,
+            hasCustomTitle: Boolean(finalTitle),
+            date: document.getElementById('s4-unit-date-input').value
+          });
+          if (ok) {
+            state.stagedUpload = null;
+            renderScreen4();
+          }
+        });
+
+        document.getElementById('btn-staged-track-daily').addEventListener('click', () => {
+          if (!state.stagedUpload || state.stagedUpload.kind !== 'unit') return;
+          state.stagedUpload.unitTrack = 'daily_session';
+          state.s4Track = 'daily_session';
+          renderScreen4();
+        });
+
+        document.getElementById('btn-staged-track-book').addEventListener('click', () => {
+          if (!state.stagedUpload || state.stagedUpload.kind !== 'unit') return;
+          state.stagedUpload.unitTrack = 'book_unit';
+          state.s4Track = 'book_unit';
+          renderScreen4();
+        });
+
+        document.getElementById('btn-discard-staged-json').addEventListener('click', () => {
+          state.stagedUpload = null;
+          renderScreen4();
+          showToast('Upload cancelled.');
         });
 
         document.getElementById('btn-s4-start-practice').addEventListener('click', () => {
@@ -2200,16 +2644,34 @@ Keep "spoken_text" strictly in ${cLang} so device speech synthesis reads it clea
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `classdrill_backup_${new Date().toISOString().slice(0, 10)}.json`;
+          a.download = `sayso_backup_${new Date().toISOString().slice(0, 10)}.json`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          showToast('Backup JSON downloaded.');
+          showToast('Backup JSON exported!');
         });
 
         document.getElementById('btn-s4-load-sample').addEventListener('click', () => {
-          loadStarterSamplePack();
+          buildUserUploadedTryOutPack();
+          renderScreen4();
+        });
+
+        document.getElementById('btn-reset-storage').addEventListener('click', async () => {
+          state.courses = [];
+          state.activeCourseId = '';
+          state.selectedUnitId = 'ALL';
+          state.selectedTopic = 'ALL';
+          state.cardProgress = {};
+          clearSessionSnapshot();
+          try {
+            localStorage.removeItem(STORAGE_KEY);
+          } catch (e) {}
+          try {
+            window.name = '';
+          } catch (e) {}
+          await saveStateToIDB(null);
+          showToast('Cleared all stored lessons. You can now upload your exact .json file cleanly.');
           renderScreen4();
         });
 
