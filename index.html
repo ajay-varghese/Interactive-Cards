@@ -42,6 +42,14 @@
     .animate-pulse-ring {
       animation: pulse-ring 1.3s cubic-bezier(0.24, 0, 0.38, 1) infinite;
     }
+    @keyframes shake-x {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-5px); }
+      40%, 80% { transform: translateX(5px); }
+    }
+    .animate-shake {
+      animation: shake-x 0.32s ease-in-out;
+    }
   </style>
 </head>
 <body class="min-h-screen grid-bg text-[#F8FAFC] antialiased selection:bg-[#38BDF8]/30 selection:text-white">
@@ -61,7 +69,7 @@
           <div>
             <div class="flex items-center gap-2">
               <span class="font-bold text-base sm:text-lg tracking-tight text-[#F8FAFC] group-hover:text-[#38BDF8] transition-colors">SaySo</span>
-              <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">v1.0</span>
+              <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">v1.1</span>
             </div>
             <p id="header-subtitle" class="text-xs text-[#94A3B8] truncate max-w-[180px] sm:max-w-xs">Interactive Practice Runner</p>
           </div>
@@ -99,7 +107,7 @@
               Upload photos of your classroom notes or chapters of a textbook, and practice confirmed concepts one card at a time—listen to native pronunciation, record your own voice to compare, and master tricky rules without typing walls of text.
             </p>
           </div>
-          <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <div class="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
             <button
               id="btn-zero-create"
               class="w-full sm:w-auto px-6 py-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold text-base shadow-lg transition-all"
@@ -569,7 +577,7 @@
               id="btn-s4-load-sample"
               class="py-2.5 px-4 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#38BDF8]/40 text-xs font-semibold text-[#38BDF8]"
             >
-              + Load Sample Lesson
+              + Load Sample Pack (All Card Types)
             </button>
             <button
               id="btn-reset-storage"
@@ -636,6 +644,7 @@
           queue: [],
           index: 0,
           revealed: false,
+          isTemporaryDemo: false,
           sessionGotIt: 0,
           sessionReview: 0,
           topicStats: {},
@@ -649,14 +658,30 @@
           activeAudioEl: null,
           audioCtx: null,
           micPermissionState: 'prompt',
-          micProbeInFlight: false
+          micProbeInFlight: false,
+          interactiveCardId: null,
+          mcqSelected: null,
+          fillSelected: null,
+          fillInputValue: '',
+          matchLeftSelected: null,
+          matchMatchedLefts: [],
+          matchWrongPair: null,
+          matchShuffledRight: [],
+          orderShuffledItems: [],
+          orderSelectedIndices: [],
+          orderChecked: false,
+          orderPlayingIdx: -1,
+          sequencePlayToken: 0,
+          classifyItemIdx: 0,
+          classifyResults: [],
+          classifyFlash: null
         }
       };
 
       // IndexedDB helper for attached MP3 audio files and crash-proof state mirroring
       function openMediaDB() {
         return new Promise((resolve, reject) => {
-          if (!window.indexedDB) {
+          if (!('indexedDB' in window)) {
             reject(new Error('IndexedDB unavailable'));
             return;
           }
@@ -670,170 +695,129 @@
               db.createObjectStore(STATE_STORE);
             }
           };
-          req.onsuccess = (e) => resolve(e.target.result);
-          req.onerror = (e) => reject(e.target.error);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
         });
       }
 
-      async function saveAudioBlobToDB(key, blob) {
-        const db = await openMediaDB();
-        return new Promise((resolve, reject) => {
-          const tx = db.transaction(DB_STORE, 'readwrite');
-          tx.objectStore(DB_STORE).put(blob, key);
-          tx.oncomplete = () => resolve();
-          tx.onerror = (e) => reject(e.target.error);
-        });
-      }
-
-      async function saveStateToIDB(payload) {
+      async function saveAudioBlob(key, blob) {
         try {
           const db = await openMediaDB();
-          await new Promise((resolve, reject) => {
-            const tx = db.transaction(STATE_STORE, 'readwrite');
-            tx.objectStore(STATE_STORE).put(payload, 'workspace');
-            tx.oncomplete = () => resolve();
-            tx.onerror = (e) => reject(e.target.error);
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).put(blob, key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
           });
-        } catch (e) {
-          // Ignore IDB write error
+        } catch (err) {
+          console.warn('Could not persist audio blob in IndexedDB:', err);
+          return false;
         }
       }
 
-      async function saveSessionSnapshotToIDB(snap) {
+      async function getAudioBlobUrl(key) {
+        if (!key) return null;
+        if (state.audioBlobUrls[key]) return state.audioBlobUrls[key];
         try {
           const db = await openMediaDB();
-          await new Promise((resolve, reject) => {
-            const tx = db.transaction(STATE_STORE, 'readwrite');
-            tx.objectStore(STATE_STORE).put(snap, 'active_session');
-            tx.oncomplete = () => resolve();
-            tx.onerror = (e) => reject(e.target.error);
-          });
-        } catch (e) {
-          // Ignore IDB write error
-        }
-      }
-
-      async function hydrateStateFromIDBIfNeeded() {
-        if (state.courses.length > 0) return;
-        try {
-          const db = await openMediaDB();
-          const saved = await new Promise((resolve, reject) => {
-            const tx = db.transaction(STATE_STORE, 'readonly');
-            const req = tx.objectStore(STATE_STORE).get('workspace');
+          const blob = await new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const req = tx.objectStore(DB_STORE).get(key);
             req.onsuccess = () => resolve(req.result || null);
-            req.onerror = (e) => reject(e.target.error);
+            req.onerror = () => reject(req.error);
           });
-          if (saved && Array.isArray(saved.courses) && saved.courses.length > 0) {
-            state.courses = saved.courses;
-            state.activeCourseId = saved.activeCourseId || state.courses[0].course_id;
-            state.activeTrack = saved.activeTrack || 'daily_session';
-            state.selectedUnitId = saved.selectedUnitId || 'ALL';
-            state.selectedTopic = saved.selectedTopic || 'ALL';
-            state.cardProgress = saved.cardProgress || {};
+          if (blob instanceof Blob) {
+            const url = URL.createObjectURL(blob);
+            state.audioBlobUrls[key] = url;
+            return url;
           }
-        } catch (e) {
-          // Ignore IDB read error
+        } catch (err) {
+          console.warn('Could not read audio blob:', err);
         }
+        return null;
       }
 
-      async function hydrateAudioUrls() {
+      async function saveStateBackupToIDB(payload) {
         try {
           const db = await openMediaDB();
-          const tx = db.transaction(DB_STORE, 'readonly');
-          const store = tx.objectStore(DB_STORE);
-          const req = store.openCursor();
-          await new Promise((resolve) => {
-            req.onsuccess = (e) => {
-              const cursor = e.target.result;
-              if (cursor) {
-                state.audioBlobUrls[cursor.key] = URL.createObjectURL(cursor.value);
-                cursor.continue();
-              } else {
-                resolve();
-              }
-            };
-            req.onerror = () => resolve();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(STATE_STORE, 'readwrite');
+            tx.objectStore(STATE_STORE).put(payload, STORAGE_KEY);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (e) {}
+      }
+
+      async function loadStateBackupFromIDB() {
+        try {
+          const db = await openMediaDB();
+          return await new Promise((resolve, reject) => {
+            const tx = db.transaction(STATE_STORE, 'readonly');
+            const req = tx.objectStore(STATE_STORE).get(STORAGE_KEY);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
           });
         } catch (e) {
-          // IndexedDB unavailable or empty
+          return null;
         }
       }
 
-      function migrateIndigoTypo(courses) {
+      function migrateStarterPackSchema() {
         let changed = false;
-        courses.forEach((course) => {
-          if (Array.isArray(course.units)) {
-            const beforeLen = course.units.length;
-            course.units = course.units.filter((u) => u.unit_id !== 'spanish_a1_day1_pack');
-            if (course.units.length !== beforeLen) changed = true;
-
-            course.units.forEach((u) => {
-              if (u.unit_id === 'spanish_a1_day_1' && Array.isArray(u.cards)) {
-                const filteredCards = u.cards.filter((c) => c.id !== 'spanish_a1_d1_c11');
-                if (filteredCards.length !== u.cards.length) {
-                  u.cards = filteredCards;
+        (state.courses || []).forEach((course) => {
+          (course.units || []).forEach((unit) => {
+            if (unit.id === 'spanish_a1_day_1' && Array.isArray(unit.cards)) {
+              const filtered = unit.cards.filter((c) => c.id !== 'spanish_a1_d1_c11');
+              if (filtered.length !== unit.cards.length) {
+                unit.cards = filtered;
+                changed = true;
+              }
+              unit.cards.forEach((c) => {
+                if (typeof c.answer === 'string' && c.answer.includes('Soy Indigo')) {
+                  c.answer = c.answer.replace(/Soy Indigo/g, 'Soy Indio');
                   changed = true;
                 }
-                u.cards.forEach((c) => {
-                  if (c.id === 'spanish_a1_d1_c6') {
-                    if (c.front && c.front.includes('Soy Indigo')) {
-                      c.front = c.front.replace(/Soy Indigo/g, 'Soy Indio');
-                      changed = true;
-                    }
-                    if (c.back && c.back.includes('Soy Indigo')) {
-                      c.back = c.back.replace(/Soy Indigo/g, 'Soy Indio');
-                      changed = true;
-                    }
-                    if (c.spoken_text && c.spoken_text.includes('Soy Indigo')) {
-                      c.spoken_text = c.spoken_text.replace(/Soy Indigo/g, 'Soy Indio');
-                      changed = true;
-                    }
-                  }
-                });
-              }
-            });
-          }
+                if (typeof c.back === 'string' && c.back.includes('Soy Indigo')) {
+                  c.back = c.back.replace(/Soy Indigo/g, 'Soy Indio');
+                  changed = true;
+                }
+                if (typeof c.audio_cue === 'string' && c.audio_cue.includes('Soy Indigo')) {
+                  c.audio_cue = c.audio_cue.replace(/Soy Indigo/g, 'Soy Indio');
+                  changed = true;
+                }
+                if (typeof c.spoken_text === 'string' && c.spoken_text.includes('Soy Indigo')) {
+                  c.spoken_text = c.spoken_text.replace(/Soy Indigo/g, 'Soy Indio');
+                  changed = true;
+                }
+              });
+            }
+          });
         });
         return changed;
       }
 
       function loadState() {
-        let loaded = false;
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && Array.isArray(parsed.courses)) {
-              state.courses = parsed.courses;
-              state.activeCourseId = parsed.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
-              state.activeTrack = parsed.activeTrack || 'daily_session';
-              state.selectedUnitId = parsed.selectedUnitId || 'ALL';
-              state.selectedTopic = parsed.selectedTopic || 'ALL';
-              state.cardProgress = parsed.cardProgress || {};
-              loaded = state.courses.length > 0;
+          if (!raw) return false;
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.courses)) {
+            state.courses = parsed.courses;
+            state.activeCourseId = parsed.activeCourseId || (parsed.courses[0] && parsed.courses[0].course_id) || '';
+            state.activeTrack = parsed.activeTrack || 'daily_session';
+            state.selectedUnitId = parsed.selectedUnitId || 'ALL';
+            state.selectedTopic = parsed.selectedTopic || 'ALL';
+            state.cardProgress = parsed.cardProgress || {};
+            if (migrateStarterPackSchema()) {
+              saveState();
             }
+            return true;
           }
-        } catch (e) {}
-
-        if (!loaded) {
-          try {
-            if (window.name && window.name.startsWith('CD_STATE:')) {
-              const parsed = JSON.parse(window.name.slice('CD_STATE:'.length));
-              if (parsed && Array.isArray(parsed.courses)) {
-                state.courses = parsed.courses;
-                state.activeCourseId = parsed.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
-                state.activeTrack = parsed.activeTrack || 'daily_session';
-                state.selectedUnitId = parsed.selectedUnitId || 'ALL';
-                state.selectedTopic = parsed.selectedTopic || 'ALL';
-                state.cardProgress = parsed.cardProgress || {};
-              }
-            }
-          } catch (e) {}
+        } catch (err) {
+          console.warn('Failed to load workspace state from localStorage:', err);
         }
-
-        if (migrateIndigoTypo(state.courses)) {
-          saveState();
-        }
+        return false;
       }
 
       function saveState() {
@@ -847,177 +831,71 @@
         };
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch (e) {}
-        try {
-          window.name = 'CD_STATE:' + JSON.stringify(payload);
-        } catch (e) {}
-        saveStateToIDB(payload);
+        } catch (err) {
+          console.warn('Failed to save workspace state to localStorage:', err);
+        }
+        saveStateBackupToIDB(payload);
       }
 
       function saveSessionSnapshot() {
-        if (!state.runner.queue || state.runner.queue.length === 0) return;
-        const snap = {
-          queue: state.runner.queue,
-          index: state.runner.index,
-          revealed: state.runner.revealed,
-          sessionGotIt: state.runner.sessionGotIt,
-          sessionReview: state.runner.sessionReview,
-          topicStats: state.runner.topicStats,
-          missedIds: state.runner.missedIds
-        };
+        if (state.runner.isTemporaryDemo) return;
         try {
-          sessionStorage.setItem(RESUME_KEY, JSON.stringify(snap));
+          const r = state.runner;
+          if (!r.queue || r.queue.length === 0) return;
+          const snapshot = {
+            activeCourseId: state.activeCourseId,
+            activeTrack: state.activeTrack,
+            selectedUnitId: state.selectedUnitId,
+            selectedTopic: state.selectedTopic,
+            queue: r.queue,
+            index: r.index,
+            revealed: r.revealed,
+            sessionGotIt: r.sessionGotIt,
+            sessionReview: r.sessionReview,
+            topicStats: r.topicStats,
+            missedIds: r.missedIds,
+            savedAt: Date.now()
+          };
+          localStorage.setItem(RESUME_KEY, JSON.stringify(snapshot));
         } catch (e) {}
-        saveSessionSnapshotToIDB(snap);
       }
 
       function clearSessionSnapshot() {
         try {
-          sessionStorage.removeItem(RESUME_KEY);
+          localStorage.removeItem(RESUME_KEY);
         } catch (e) {}
-        saveSessionSnapshotToIDB(null);
       }
 
-      async function tryRestoreSessionSnapshot() {
-        let snap = null;
+      function tryRestoreSessionSnapshot() {
         try {
-          const raw = sessionStorage.getItem(RESUME_KEY);
-          if (raw) snap = JSON.parse(raw);
-        } catch (e) {}
-
-        if (!snap) {
-          try {
-            const db = await openMediaDB();
-            snap = await new Promise((resolve, reject) => {
-              const tx = db.transaction(STATE_STORE, 'readonly');
-              const req = tx.objectStore(STATE_STORE).get('active_session');
-              req.onsuccess = () => resolve(req.result || null);
-              req.onerror = (e) => reject(e.target.error);
-            });
-          } catch (e) {}
-        }
-
-        if (snap && Array.isArray(snap.queue) && snap.queue.length > 0) {
+          const raw = localStorage.getItem(RESUME_KEY);
+          if (!raw) return false;
+          const snap = JSON.parse(raw);
+          if (!snap || !Array.isArray(snap.queue) || snap.queue.length === 0) return false;
+          if (snap.savedAt && Date.now() - snap.savedAt > 12 * 60 * 60 * 1000) {
+            clearSessionSnapshot();
+            return false;
+          }
+          if (snap.index >= snap.queue.length) {
+            clearSessionSnapshot();
+            return false;
+          }
+          state.activeCourseId = snap.activeCourseId || state.activeCourseId;
+          state.activeTrack = snap.activeTrack || state.activeTrack;
+          state.selectedUnitId = snap.selectedUnitId || 'ALL';
+          state.selectedTopic = snap.selectedTopic || 'ALL';
           state.runner.queue = snap.queue;
-          state.runner.index = Math.min(snap.index || 0, snap.queue.length - 1);
+          state.runner.index = snap.index;
           state.runner.revealed = Boolean(snap.revealed);
+          state.runner.isTemporaryDemo = false;
           state.runner.sessionGotIt = snap.sessionGotIt || 0;
           state.runner.sessionReview = snap.sessionReview || 0;
           state.runner.topicStats = snap.topicStats || {};
           state.runner.missedIds = Array.isArray(snap.missedIds) ? snap.missedIds : [];
           return true;
-        }
-        return false;
-      }
-
-      function normalizeCardSchema(rawCard, index) {
-        const c = rawCard || {};
-        const rawType = (c.type || 'recall').toString().trim().toLowerCase();
-        let normalizedType = 'recall';
-        if (rawType === 'rule_check' || rawType === 'rule') normalizedType = 'rule_check';
-        else if (rawType === 'listening' || rawType === 'listening_dictation') normalizedType = 'listening_dictation';
-        else if (rawType === 'pronunciation' || rawType === 'speaking') normalizedType = 'pronunciation';
-
-        const topicVal = (c.topic || c.section || c.category || c.chapter || c.subtopic || 'General').toString().trim();
-        const frontVal = (c.front || c.prompt || c.question || '').toString().trim();
-        const backVal = (c.back || c.answer || '').toString().trim();
-        const spokenVal = (c.spoken_text || c.audio_cue || '').toString().trim();
-        const noteVal = (c.note || c.rule_or_note || c.explanation || '').toString().trim();
-
-        return {
-          id: (c.id || `card_${Date.now()}_${index}`).toString(),
-          topic: topicVal || 'General',
-          type: normalizedType,
-          front: frontVal,
-          back: backVal,
-          spoken_text: spokenVal,
-          note: noteVal,
-          audio_file: c.audio_file || '',
-          requires_voice: typeof c.requires_voice === 'boolean' ? c.requires_voice : undefined
-        };
-      }
-
-      function parseAndValidateJsonUpload(jsonStr, fileName = 'lesson.json', overrides = {}) {
-        let data = null;
-        try {
-          data = JSON.parse(jsonStr);
         } catch (e) {
-          showErrorModal('Invalid JSON syntax:\n' + e.message);
-          return null;
+          return false;
         }
-
-        // Full Workspace Backup Import
-        if (data && Array.isArray(data.courses)) {
-          return {
-            kind: 'backup',
-            fileName,
-            rawText: jsonStr,
-            summary: `Full Workspace Backup (${data.courses.length} course(s))`,
-            topics: []
-          };
-        }
-
-        const rawCards =
-          data && data.unit && Array.isArray(data.unit.cards)
-            ? data.unit.cards
-            : data && Array.isArray(data.cards)
-              ? data.cards
-              : null;
-
-        if (!data || typeof data !== 'object' || !data.unit || !rawCards) {
-          showErrorModal(
-            'JSON must include a "unit" object and a "cards" array.\n\nExample:\n{\n  "course_name": "Spanish A1",\n  "language_code": "es-ES",\n  "unit": {\n    "track": "daily_session",\n    "title": "Day 1",\n    "cards": [ ... ]\n  }\n}'
-          );
-          return null;
-        }
-
-        if (rawCards.length === 0) {
-          showErrorModal('The "cards" array cannot be empty.');
-          return null;
-        }
-
-        const normalizedCards = [];
-        for (let i = 0; i < rawCards.length; i++) {
-          const norm = normalizeCardSchema(rawCards[i], i);
-          if (!norm.front || !norm.back) {
-            showErrorModal(`Card #${i + 1} is missing a required question ("front"/"prompt") or answer ("back"/"answer") field.`);
-            return null;
-          }
-          normalizedCards.push(norm);
-        }
-
-        const rawTrack = (data.unit.track || data.track || '').toString().trim().toLowerCase();
-        const isBookTrack =
-          rawTrack === 'book_unit' ||
-          rawTrack.includes('book') ||
-          rawTrack.includes('textbook') ||
-          fileName.toLowerCase().includes('book') ||
-          fileName.toLowerCase().includes('textbook');
-        const unitTrack =
-          overrides.track === 'book_unit'
-            ? 'book_unit'
-            : rawTrack
-              ? isBookTrack
-                ? 'book_unit'
-                : 'daily_session'
-              : overrides.track || 'daily_session';
-
-        const unitTitle =
-          (overrides.hasCustomTitle && overrides.title && overrides.title.trim()) ||
-          (data.unit.title && data.unit.title.trim()) ||
-          (overrides.title && overrides.title.trim()) ||
-          'Untitled Lesson';
-        const topics = Array.from(new Set(normalizedCards.map((c) => c.topic).filter(Boolean)));
-
-        return {
-          kind: 'unit',
-          fileName,
-          rawText: jsonStr,
-          unitTrack,
-          unitTitle,
-          cardCount: normalizedCards.length,
-          topics
-        };
       }
 
       function escapeHtml(str) {
@@ -1033,102 +911,412 @@
       let toastTimer = null;
       function showToast(msg) {
         const banner = document.getElementById('toast-banner');
-        const msgEl = document.getElementById('toast-message');
-        msgEl.textContent = msg;
+        const text = document.getElementById('toast-message');
+        if (!banner || !text) return;
+        text.textContent = msg;
         banner.classList.remove('hidden');
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
           banner.classList.add('hidden');
-        }, 4200);
+        }, 3800);
       }
 
       function showErrorModal(msg) {
-        document.getElementById('error-modal-text').textContent = msg;
-        document.getElementById('error-modal').classList.remove('hidden');
+        const modal = document.getElementById('error-modal');
+        const text = document.getElementById('error-modal-text');
+        if (!modal || !text) return;
+        text.textContent = msg;
+        modal.classList.remove('hidden');
       }
 
-      function copyToClipboard(text) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        let success = false;
-        try {
-          success = document.execCommand('copy');
-        } catch (err) {
-          success = false;
+      function normalizeCardSchema(rawCard, index) {
+        const c = rawCard || {};
+        const rawType = (c.type || 'recall').toString().trim().toLowerCase();
+        let normalizedType = 'recall';
+        if (rawType === 'rule_check' || rawType === 'rule') normalizedType = 'rule_check';
+        else if (rawType === 'listening' || rawType === 'listening_dictation') normalizedType = 'listening_dictation';
+        else if (rawType === 'pronunciation' || rawType === 'speaking') normalizedType = 'pronunciation';
+        else if (rawType === 'mcq' || rawType === 'multiple_choice' || rawType === 'choice') normalizedType = 'mcq';
+        else if (rawType === 'match_pairs' || rawType === 'matching' || rawType === 'match') normalizedType = 'match_pairs';
+        else if (rawType === 'fill_blank' || rawType === 'cloze' || rawType === 'fill_in_the_blank') normalizedType = 'fill_blank';
+        else if (rawType === 'audio_order' || rawType === 'sequence' || rawType === 'listening_order') normalizedType = 'audio_order';
+        else if (rawType === 'classify' || rawType === 'sort' || rawType === 'categorize') normalizedType = 'classify';
+
+        const topicVal = (c.topic || c.section || c.category || c.chapter || c.subtopic || 'General').toString().trim();
+        let frontVal = (c.front || c.prompt || c.sentence || c.question || '').toString().trim();
+        let backVal = (c.back || c.answer || '').toString().trim();
+        const spokenVal = (c.spoken_text || c.audio_cue || '').toString().trim();
+        const noteVal = (c.note || c.rule_or_note || c.explanation || '').toString().trim();
+        const audioReveal = (c.audio_reveal || '').toString().trim().toLowerCase();
+        const visualCue = (c.visual_cue || c.icon || c.emoji || '').toString().trim();
+
+        // Normalize optional structured context_box (e.g., DNI ID card or dialogue snippet)
+        let contextBox = null;
+        if (c.context_box) {
+          if (typeof c.context_box === 'string' && c.context_box.trim()) {
+            contextBox = { title: '', lines: [c.context_box.trim()] };
+          } else if (typeof c.context_box === 'object') {
+            const cbTitle = (c.context_box.title || c.context_box.header || '').toString().trim();
+            const cbLines = Array.isArray(c.context_box.lines)
+              ? c.context_box.lines.map((l) => String(l).trim()).filter(Boolean)
+              : typeof c.context_box.text === 'string'
+                ? c.context_box.text.split('\n').map((l) => l.trim()).filter(Boolean)
+                : [];
+            if (cbTitle || cbLines.length > 0) {
+              contextBox = { title: cbTitle, lines: cbLines };
+            }
+          }
         }
-        document.body.removeChild(ta);
-        return success;
+
+        // Normalize options / choices for MCQ and Fill-in-the-Blank
+        const rawOptions = Array.isArray(c.options)
+          ? c.options
+          : Array.isArray(c.choices)
+            ? c.choices
+            : [];
+        const options = rawOptions
+          .map((opt) => (opt !== null && opt !== undefined ? String(opt).trim() : ''))
+          .filter(Boolean);
+
+        // Normalize pairs for Match Two Columns
+        let pairs = [];
+        if (Array.isArray(c.pairs)) {
+          pairs = c.pairs
+            .map((p) => {
+              if (Array.isArray(p) && p.length >= 2) {
+                return { left: String(p[0]).trim(), right: String(p[1]).trim() };
+              }
+              if (p && typeof p === 'object') {
+                const l = p.left !== undefined ? p.left : p.term !== undefined ? p.term : p.question;
+                const r = p.right !== undefined ? p.right : p.match !== undefined ? p.match : p.answer;
+                if (l !== undefined && r !== undefined) {
+                  return { left: String(l).trim(), right: String(r).trim() };
+                }
+              }
+              return null;
+            })
+            .filter((p) => p && p.left && p.right);
+        }
+
+        // Normalize sequence for audio_order
+        let sequence = [];
+        if (Array.isArray(c.sequence)) {
+          sequence = c.sequence.map((s) => String(s).trim()).filter(Boolean);
+        } else if (Array.isArray(c.order)) {
+          sequence = c.order.map((s) => String(s).trim()).filter(Boolean);
+        }
+
+        // Normalize buckets & items for classify
+        let buckets = Array.isArray(c.buckets)
+          ? c.buckets.map((b) => String(b).trim()).filter(Boolean)
+          : Array.isArray(c.categories)
+            ? c.categories.map((b) => String(b).trim()).filter(Boolean)
+            : [];
+        let classifyItems = [];
+        if (Array.isArray(c.items)) {
+          classifyItems = c.items
+            .map((it) => {
+              if (it && typeof it === 'object') {
+                const t = it.text !== undefined ? it.text : it.word !== undefined ? it.word : it.label;
+                const b = it.bucket !== undefined ? it.bucket : it.category !== undefined ? it.category : it.group;
+                if (t !== undefined && b !== undefined) {
+                  return { text: String(t).trim(), bucket: String(b).trim() };
+                }
+              }
+              return null;
+            })
+            .filter((it) => it && it.text && it.bucket);
+        }
+        if (normalizedType === 'classify') {
+          if (buckets.length === 0 && classifyItems.length > 0) {
+            buckets = Array.from(new Set(classifyItems.map((it) => it.bucket)));
+          } else if (buckets.length === 0 && options.length >= 2) {
+            buckets = options.slice();
+          }
+          if (classifyItems.length === 0 && frontVal && backVal && buckets.length >= 2) {
+            classifyItems = [{ text: frontVal, bucket: backVal }];
+          }
+        }
+
+        // Supply default prompts & summary back text for interactive card types when omitted
+        if (normalizedType === 'match_pairs') {
+          if (!frontVal) frontVal = 'Match each item on the left with its partner on the right.';
+          if (!backVal && pairs.length > 0) {
+            backVal = pairs.map((p) => `${p.left} → ${p.right}`).join(' • ');
+          }
+        }
+        if (normalizedType === 'audio_order') {
+          if (!frontVal) frontVal = 'Listen to the sequence and tap the items in the exact order heard.';
+          if (!backVal && sequence.length > 0) {
+            backVal = sequence.map((s, idx) => `${idx + 1}. ${s}`).join(' → ');
+          }
+        }
+        if (normalizedType === 'classify') {
+          if (!frontVal) frontVal = 'Sort each item into the matching category.';
+          if (!backVal && classifyItems.length > 0) {
+            backVal = classifyItems.map((it) => `${it.text} (${it.bucket})`).join(' • ');
+          }
+        }
+
+        // Resolve index-based answer in MCQ if model gave "0" or "A" instead of option text
+        if (normalizedType === 'mcq' && options.length > 0 && backVal) {
+          const exactMatch = options.find((o) => o.toLowerCase() === backVal.toLowerCase());
+          if (!exactMatch) {
+            const numIdx = Number(backVal);
+            if (!Number.isNaN(numIdx) && numIdx >= 0 && numIdx < options.length) {
+              backVal = options[numIdx];
+            } else if (/^[a-d]$/i.test(backVal)) {
+              const alphaIdx = backVal.toUpperCase().charCodeAt(0) - 65;
+              if (alphaIdx >= 0 && alphaIdx < options.length) {
+                backVal = options[alphaIdx];
+              }
+            }
+          }
+        }
+
+        return {
+          id: (c.id || `card_${Date.now()}_${index}`).toString(),
+          topic: topicVal || 'General',
+          type: normalizedType,
+          front: frontVal,
+          back: backVal,
+          spoken_text: spokenVal,
+          note: noteVal,
+          audio_file: c.audio_file || '',
+          audio_reveal: audioReveal === 'prompt' || audioReveal === 'answer' ? audioReveal : '',
+          visual_cue: visualCue,
+          context_box: contextBox,
+          options,
+          pairs,
+          sequence,
+          buckets,
+          items: classifyItems,
+          requires_voice: typeof c.requires_voice === 'boolean' ? c.requires_voice : undefined
+        };
+      }
+
+      function parseAndValidateJsonUpload(jsonStr, fileName = 'lesson.json', overrides = {}) {
+        let data;
+        try {
+          data = JSON.parse(jsonStr);
+        } catch (err) {
+          showErrorModal(`Invalid JSON syntax:\n${err.message}`);
+          return null;
+        }
+
+        if (!data || typeof data !== 'object') {
+          showErrorModal('JSON root must be an object.');
+          return null;
+        }
+
+        if (!data.unit && Array.isArray(data.cards)) {
+          data = {
+            course_name: data.course_name || data.course_label || '',
+            language_code: data.language_code || '',
+            unit: {
+              id: data.id || `unit_${Date.now()}`,
+              track: data.track || 'daily_session',
+              title: data.title || 'Lesson 1',
+              date: data.date || new Date().toISOString().slice(0, 10),
+              cards: data.cards
+            }
+          };
+        }
+
+        if (!data.unit || typeof data.unit !== 'object') {
+          showErrorModal('Missing "unit" object in JSON.');
+          return null;
+        }
+
+        const rawCards = Array.isArray(data.unit.cards)
+          ? data.unit.cards
+          : Array.isArray(data.cards)
+            ? data.cards
+            : null;
+
+        if (!rawCards || rawCards.length === 0) {
+          showErrorModal('The "cards" array must contain at least 1 card.');
+          return null;
+        }
+
+        const normalizedCards = [];
+        for (let i = 0; i < rawCards.length; i++) {
+          const norm = normalizeCardSchema(rawCards[i], i);
+          if (!norm.front || !norm.back) {
+            showErrorModal(`Card #${i + 1} is missing required prompt/front or answer/back text.`);
+            return null;
+          }
+          if (norm.type === 'mcq' && norm.options.length < 2) {
+            showErrorModal(`Card #${i + 1} is type "mcq" but needs at least 2 items in "options".`);
+            return null;
+          }
+          if (norm.type === 'match_pairs' && norm.pairs.length < 2) {
+            showErrorModal(`Card #${i + 1} is type "match_pairs" but needs at least 2 pairs in "pairs".`);
+            return null;
+          }
+          if (norm.type === 'audio_order' && norm.sequence.length < 2) {
+            showErrorModal(`Card #${i + 1} is type "audio_order" but needs at least 2 items in "sequence".`);
+            return null;
+          }
+          if (norm.type === 'classify' && (norm.buckets.length < 2 || norm.items.length < 1)) {
+            showErrorModal(`Card #${i + 1} is type "classify" but needs at least 2 "buckets" and 1+ "items".`);
+            return null;
+          }
+          normalizedCards.push(norm);
+        }
+
+        const rawTrack = (data.unit.track || data.track || '').toString().trim().toLowerCase();
+        const isBookTrackInJson =
+          rawTrack === 'book_unit' ||
+          rawTrack === 'textbook' ||
+          rawTrack === 'textbook_lesson' ||
+          rawTrack === 'book' ||
+          rawTrack === 'chapter';
+        const isDailyTrackInJson =
+          rawTrack === 'daily_session' ||
+          rawTrack === 'classroom' ||
+          rawTrack === 'classroom_lesson' ||
+          rawTrack === 'notes';
+
+        let resolvedTrack = state.s4Track || 'daily_session';
+        if (overrides.track === 'book_unit' || overrides.track === 'daily_session') {
+          resolvedTrack = overrides.track;
+        } else if (state.s4Track === 'book_unit') {
+          resolvedTrack = 'book_unit';
+        } else if (isBookTrackInJson) {
+          resolvedTrack = 'book_unit';
+        } else if (isDailyTrackInJson) {
+          resolvedTrack = 'daily_session';
+        }
+
+        const jsonTitle = (data.unit.title || '').toString().trim();
+        const overrideTitle = (overrides.title || '').toString().trim();
+        let resolvedTitle = overrideTitle || jsonTitle || (resolvedTrack === 'book_unit' ? 'Unit 1' : 'Day 1');
+
+        const topicSet = Array.from(new Set(normalizedCards.map((c) => c.topic || 'General')));
+        const typeSet = Array.from(
+          new Set(
+            normalizedCards.map((c) => {
+              if (c.type === 'mcq') return 'MCQ';
+              if (c.type === 'match_pairs') return 'Match';
+              if (c.type === 'fill_blank') return 'Fill-Blank';
+              if (c.type === 'audio_order') return 'Audio Order';
+              if (c.type === 'classify') return 'Classify';
+              if (c.type === 'listening_dictation') return 'Listening';
+              if (c.type === 'rule_check') return 'Rules';
+              return 'Recall';
+            })
+          )
+        );
+
+        return {
+          rawJson: jsonStr,
+          fileName,
+          courseName: (data.course_name || data.course_label || '').trim(),
+          languageCode: (data.language_code || (rawCards[0] && rawCards[0].audio_lang) || '').trim(),
+          unitId: data.unit.id || `unit_${Date.now()}`,
+          track: resolvedTrack,
+          unitTitle: resolvedTitle,
+          unitDate: (overrides.date || data.unit.date || new Date().toISOString().slice(0, 10)).toString().trim(),
+          cards: normalizedCards,
+          topics: topicSet,
+          types: typeSet
+        };
+      }
+
+      function renderStagedUploadBox() {
+        const box = document.getElementById('s4-staged-upload-box');
+        if (!box) return;
+        const staged = state.stagedUpload;
+        if (!staged) {
+          box.classList.add('hidden');
+          return;
+        }
+        box.classList.remove('hidden');
+        document.getElementById('s4-staged-file-name').textContent = staged.fileName || 'lesson.json';
+        const trackLabel = staged.track === 'book_unit' ? 'Textbook' : 'Classroom';
+        document.getElementById('s4-staged-summary').textContent =
+          `${staged.unitTitle} (${trackLabel} • ${staged.cards.length} cards)`;
+
+        const btnDaily = document.getElementById('btn-staged-track-daily');
+        const btnBook = document.getElementById('btn-staged-track-book');
+        if (btnDaily && btnBook) {
+          if (staged.track === 'daily_session') {
+            btnDaily.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border bg-[#2563EB] border-[#38BDF8] text-white transition-colors';
+            btnBook.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border bg-[#0B0F17] border-[#243248] text-[#94A3B8] hover:text-white transition-colors';
+          } else {
+            btnBook.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border bg-[#2563EB] border-[#38BDF8] text-white transition-colors';
+            btnDaily.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border bg-[#0B0F17] border-[#243248] text-[#94A3B8] hover:text-white transition-colors';
+          }
+        }
+
+        const topicsWrap = document.getElementById('s4-staged-topics');
+        const topicBadges = staged.topics
+          .map(
+            (t) =>
+              `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#0B0F17] border border-[#243248] text-[#38BDF8]">${escapeHtml(t)}</span>`
+          )
+          .join('');
+        const typeBadges = (staged.types || [])
+          .map(
+            (tp) =>
+              `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#A855F7]/15 border border-[#A855F7]/40 text-[#C084FC]">${escapeHtml(tp)}</span>`
+          )
+          .join('');
+        topicsWrap.innerHTML = topicBadges + typeBadges;
       }
 
       function getActiveCourse() {
         return state.courses.find((c) => c.course_id === state.activeCourseId) || state.courses[0] || null;
       }
 
-      function getFilteredUnits(course, track) {
-        if (!course || !Array.isArray(course.units)) return [];
-        return course.units.filter((u) => u.track === track);
-      }
-
-      function getAvailableTopics(units, selectedUnitId) {
-        const targetUnits =
-          selectedUnitId === 'ALL'
-            ? units
-            : units.filter((u) => u.unit_id === selectedUnitId);
-        const topicSet = new Set();
-        targetUnits.forEach((u) => {
+      function getFilteredCards() {
+        const course = getActiveCourse();
+        if (!course) return [];
+        const unitsInTrack = (course.units || []).filter((u) => u.track === state.activeTrack);
+        let unitsToScan = unitsInTrack;
+        if (state.selectedUnitId !== 'ALL') {
+          unitsToScan = unitsInTrack.filter((u) => u.id === state.selectedUnitId);
+        }
+        const cards = [];
+        unitsToScan.forEach((u) => {
           (u.cards || []).forEach((c) => {
-            if (c.topic && c.topic.trim()) topicSet.add(c.topic.trim());
-          });
-        });
-        return Array.from(topicSet);
-      }
-
-      function getReadyQueue(course, track, unitId, topic) {
-        const units = getFilteredUnits(course, track);
-        const targetUnits =
-          unitId === 'ALL' ? units : units.filter((u) => u.unit_id === unitId);
-
-        let cards = [];
-        targetUnits.forEach((u) => {
-          (u.cards || []).forEach((c) => {
-            if (topic === 'ALL' || (c.topic && c.topic.trim() === topic)) {
+            if (state.selectedTopic === 'ALL' || c.topic === state.selectedTopic) {
               cards.push({
                 ...c,
+                _unitId: u.id,
                 _unitTitle: u.title,
-                _unitDate: u.date || ''
+                _unitDate: u.date
               });
             }
           });
         });
-
-        cards.sort((a, b) => {
-          const sa = state.cardProgress[a.id] || 'unseen';
-          const sb = state.cardProgress[b.id] || 'unseen';
-          const rank = { review: 0, unseen: 1, mastered: 2 };
-          return (rank[sa] ?? 1) - (rank[sb] ?? 1);
-        });
-
         return cards;
       }
 
       function shouldShowVoicePractice(card) {
         if (!card) return false;
         if (typeof card.requires_voice === 'boolean') return card.requires_voice;
-        if (card.type === 'listening_dictation' || card.type === 'Listening' || card.type === 'listening') return false;
-        if (typeof card.spoken_text === 'string' && card.spoken_text.trim().length > 0) return true;
-        const promptLower = (card.front || '').toLowerCase();
-        if (promptLower.includes('pronounce') || promptLower.includes('say ') || promptLower.includes('speak')) {
-          return true;
+        if (
+          card.type === 'listening_dictation' ||
+          card.type === 'Listening' ||
+          card.type === 'listening' ||
+          card.type === 'mcq' ||
+          card.type === 'match_pairs' ||
+          card.type === 'fill_blank' ||
+          card.type === 'audio_order' ||
+          card.type === 'classify'
+        ) {
+          return false;
         }
-        return false;
+        if (typeof card.spoken_text === 'string' && card.spoken_text.trim().length > 0) return true;
+        return card.type === 'pronunciation' || card.type === 'recall';
       }
 
+      // Clean Audio & Speech Synthesis Engine
       function stopAllAudioPlayback() {
+        state.runner.sequencePlayToken = (state.runner.sequencePlayToken || 0) + 1;
+        state.runner.orderPlayingIdx = -1;
         try {
           if (window.speechSynthesis) {
             window.speechSynthesis.cancel();
@@ -1143,605 +1331,553 @@
         }
       }
 
-      function speakCardCue(card, rate = 1.0) {
-        if (!card) return;
+      async function speakAudioSequence(card, rate = 1.0) {
+        if (!card || !Array.isArray(card.sequence) || card.sequence.length === 0) return;
         stopAllAudioPlayback();
-
-        if (card.audio_file && state.audioBlobUrls[card.audio_file]) {
-          const audio = new Audio(state.audioBlobUrls[card.audio_file]);
-          audio.playbackRate = rate;
-          state.runner.activeAudioEl = audio;
-          audio.play().catch(() => showToast('Could not play attached audio file.'));
-          return;
-        }
-
-        const textToSpeak = (card.spoken_text || card.back || '').trim();
-        if (!textToSpeak) {
-          showToast('No spoken text available for this card.');
-          return;
-        }
 
         if (!('speechSynthesis' in window)) {
           showToast('Speech synthesis is not supported in this browser.');
           return;
         }
 
+        const token = ++state.runner.sequencePlayToken;
         const course = getActiveCourse();
         const lang = (course && course.language_code) || 'es-ES';
-        const utter = new SpeechSynthesisUtterance(textToSpeak);
-        utter.lang = lang;
-        utter.rate = rate;
         const voices = window.speechSynthesis.getVoices();
         const matchingVoice =
           voices.find((v) => v.lang && v.lang.toLowerCase() === lang.toLowerCase()) ||
           voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
-        if (matchingVoice) utter.voice = matchingVoice;
+
+        for (let i = 0; i < card.sequence.length; i++) {
+          if (state.runner.sequencePlayToken !== token || state.screen !== '2') return;
+          state.runner.orderPlayingIdx = i;
+          renderRunnerCard();
+
+          await new Promise((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              resolve();
+            };
+            const phrase = card.sequence[i];
+            const utter = new SpeechSynthesisUtterance(phrase);
+            utter.lang = lang;
+            utter.rate = rate;
+            if (matchingVoice) utter.voice = matchingVoice;
+            utter.onend = () => setTimeout(finish, 380);
+            utter.onerror = () => setTimeout(finish, 380);
+            window.speechSynthesis.speak(utter);
+            setTimeout(finish, Math.max(1500, Math.round((phrase.length * 105) / rate) + 600));
+          });
+        }
+
+        if (state.runner.sequencePlayToken === token) {
+          state.runner.orderPlayingIdx = -1;
+          if (state.screen === '2') renderRunnerCard();
+        }
+      }
+
+      function speakCardCue(card, rate = 1.0) {
+        if (!card) return;
+        stopAllAudioPlayback();
+
+        // Priority 1: Attached local MP3 blob in IndexedDB
+        if (card.audio_file) {
+          getAudioBlobUrl(card.audio_file).then((blobUrl) => {
+            if (blobUrl) {
+              const audio = new Audio(blobUrl);
+              audio.playbackRate = rate;
+              state.runner.activeAudioEl = audio;
+              audio.play().catch(() => {
+                speakWithTTS(card, rate);
+              });
+            } else {
+              speakWithTTS(card, rate);
+            }
+          });
+          return;
+        }
+
+        // Priority 2: Web Speech API Synthesis
+        speakWithTTS(card, rate);
+      }
+
+      function speakWithTTS(card, rate = 1.0) {
+        const course = getActiveCourse();
+        const lang = (course && course.language_code) || 'es-ES';
+        const textToSpeak = (card.spoken_text || card.back || card.front || '').trim();
+        if (!textToSpeak) return;
+
+        if (!('speechSynthesis' in window)) {
+          showToast('Speech synthesis is not supported in this browser.');
+          return;
+        }
+
+        const utter = new SpeechSynthesisUtterance(textToSpeak);
+        utter.lang = lang;
+        utter.rate = rate;
+
+        const voices = window.speechSynthesis.getVoices();
+        const matchingVoice =
+          voices.find((v) => v.lang && v.lang.toLowerCase() === lang.toLowerCase()) ||
+          voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+        if (matchingVoice) {
+          utter.voice = matchingVoice;
+        }
+
         window.speechSynthesis.speak(utter);
       }
 
-      function stopActiveRecordingStream() {
-        const r = state.runner;
-        if (r.mediaRecorder && r.mediaRecorder.state !== 'inactive') {
-          try {
-            r.mediaRecorder.stop();
-          } catch (e) {}
-        }
-        if (r.mediaStream) {
-          try {
-            r.mediaStream.getTracks().forEach((t) => t.stop());
-          } catch (e) {}
-          r.mediaStream = null;
-        }
-        r.isRecording = false;
+      // Voice Recording & Playback Helpers
+      async function checkMicPermissionState() {
+        try {
+          if (navigator.permissions && navigator.permissions.query) {
+            const status = await navigator.permissions.query({ name: 'microphone' });
+            state.runner.micPermissionState = status.state;
+            status.onchange = () => {
+              state.runner.micPermissionState = status.state;
+            };
+          }
+        } catch (e) {}
       }
 
-      async function togglePronunciationRecording() {
+      async function startVoiceRecording() {
         const r = state.runner;
-        if (r.isRecording) {
-          stopActiveRecordingStream();
-          renderRunnerCard();
-          return;
-        }
+        if (r.isRecording) return;
+        stopAllAudioPlayback();
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showToast('Microphone recording is not supported in this browser.');
           return;
         }
 
-        stopAllAudioPlayback();
-        saveState();
-        saveSessionSnapshot();
-
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true }
-          });
-          r.micPermissionState = 'granted';
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           r.mediaStream = stream;
           r.recordedChunks = [];
 
-          const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
-          const supportedMime = mimeCandidates.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
-          const recorder = supportedMime ? new MediaRecorder(stream, { mimeType: supportedMime }) : new MediaRecorder(stream);
+          const recorder = new MediaRecorder(stream);
+          r.mediaRecorder = recorder;
 
-          recorder.ondataavailable = (e) => {
-            if (e.data && e.data.size > 0) {
-              r.recordedChunks.push(e.data);
+          recorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) {
+              r.recordedChunks.push(ev.data);
             }
           };
 
           recorder.onstop = () => {
+            if (r.tempClipUrl) {
+              URL.revokeObjectURL(r.tempClipUrl);
+              r.tempClipUrl = null;
+            }
             if (r.recordedChunks.length > 0) {
-              if (r.tempClipUrl) URL.revokeObjectURL(r.tempClipUrl);
               const blob = new Blob(r.recordedChunks, { type: recorder.mimeType || 'audio/webm' });
               r.tempClipUrl = URL.createObjectURL(blob);
-              r.autoPlayedClip = false;
             }
             if (r.mediaStream) {
               r.mediaStream.getTracks().forEach((t) => t.stop());
               r.mediaStream = null;
             }
             r.isRecording = false;
-            renderRunnerCard();
+            if (state.screen === '2') {
+              renderRunnerCard();
+              if (r.tempClipUrl) {
+                playRecordedClip();
+              }
+            }
           };
 
-          r.mediaRecorder = recorder;
           r.isRecording = true;
-          renderRunnerCard();
           recorder.start();
-        } catch (err) {
-          stopActiveRecordingStream();
-          if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
-            r.micPermissionState = 'denied';
-          }
           renderRunnerCard();
-          showToast('Could not start microphone recording. Check browser microphone permissions.');
+        } catch (err) {
+          r.isRecording = false;
+          showToast('Microphone access denied or unavailable.');
+          renderRunnerCard();
         }
       }
 
-      function generateClassroomPrompt(course, titleVal, dateVal) {
-        const courseName = (course && course.course_name) || 'Spanish A1';
+      function stopVoiceRecording() {
+        const r = state.runner;
+        if (r.mediaRecorder && r.mediaRecorder.state !== 'inactive') {
+          try {
+            r.mediaRecorder.stop();
+          } catch (e) {}
+        } else {
+          r.isRecording = false;
+          if (r.mediaStream) {
+            r.mediaStream.getTracks().forEach((t) => t.stop());
+            r.mediaStream = null;
+          }
+          if (state.screen === '2') renderRunnerCard();
+        }
+      }
+
+      function playRecordedClip() {
+        const r = state.runner;
+        if (!r.tempClipUrl) return;
+        stopAllAudioPlayback();
+        const audio = new Audio(r.tempClipUrl);
+        r.activeAudioEl = audio;
+        audio.play().catch(() => {
+          showToast('Could not play recording.');
+        });
+      }
+
+      // AI Extraction Prompt Generators (Classroom Notes & Textbook Chapters)
+      function generateClassroomPrompt(course, unitTitle, unitDate) {
+        const cName = (course && course.course_name) || 'Spanish A1';
         const langCode = (course && course.language_code) || 'es-ES';
-        const unitTitle = (titleVal && titleVal.trim()) || 'Day 1';
-        const unitDate = (dateVal && dateVal.trim()) || new Date().toISOString().slice(0, 10);
+        const title = (unitTitle || 'Day 1').trim();
+        const date = (unitDate || new Date().toISOString().slice(0, 10)).trim();
 
-        return `You are extracting a language practice lesson for SaySo from my classroom notes.
+        return `You are extracting my classroom notes into a structured interactive practice lesson for the SaySo app.
 
-STRICT SOURCE-ONLY RULE:
-- Extract ONLY topics, words, phrases, and grammar rules explicitly written in my uploaded notes.
-- Do NOT add outside vocabulary, extra greetings, or unmentioned examples.
+STRICT GROUNDING & PRACTICE EXPANSION RULES:
+1. Source-Only Rule: Use ONLY the vocabulary, phrases, examples, and grammar/pronunciation notes visible in the notes I attach. Do NOT introduce unrelated outside vocabulary.
+2. Double Practice Coverage (2x Minimum): Include EVERY concept, phrase, and rule from my notes, PLUS create additional practice variations so the final lesson has AT LEAST DOUBLE (2x) the number of practice items in my notes.
+3. Mix Interactive Exercise Types: Use a varied mix of these card types:
+   - "recall": Prompt -> spoken target phrase + self-record voice check ("requires_voice": true)
+   - "rule_check": Spelling, accent, pronunciation, or grammar rule explanation ("requires_voice": true)
+   - "listening_dictation": Audio cue played first ("audio_reveal": "prompt", "requires_voice": false) -> identify meaning
+   - "mcq": Multiple choice (2-4 options) for meanings, spellings, or listening minimal pairs
+   - "match_pairs": Two-column matching ("pairs": [{"left": "...", "right": "..."}]) for terms, translations, or Q&A
+   - "fill_blank": Sentence/word with "______" and 3-4 tappable "options" chips
+   - "classify": 2 or 3 category "buckets" with "items" [{"text": "...", "bucket": "..."}]
 
-STEP 1 (FIRST RESPONSE — VERIFY ONLY, DO NOT OUTPUT JSON YET):
-Read my attached classroom notes and list every Topic, corrected foreign phrase, English meaning, and rule/pronunciation note in plain text. Ask me to reply "Confirmed" (or tell you what to fix).
+TWO-STEP WORKFLOW (MANDATORY):
+- STEP 1 (DO THIS FIRST): Read my attached notes and output a clear, plain-text Verification Summary listing every Topic, corrected phrase/spelling, and grammar/pronunciation rule you found. Ask me to review and reply "Confirmed" (or tell you what to fix). DO NOT output JSON yet.
+- STEP 2 (ONLY AFTER I REPLY "Confirmed"): Generate a downloadable .json file (and provide the raw JSON) using this exact structure:
 
-STEP 2 (ONLY AFTER I REPLY "Confirmed"):
-Generate a downloadable .json file following this exact schema:
 {
-  "course_name": "${courseName}",
+  "course_name": "${cName}",
   "language_code": "${langCode}",
   "unit": {
+    "id": "${cName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}",
     "track": "daily_session",
-    "title": "${unitTitle}",
-    "date": "${unitDate}",
+    "title": "${title}",
+    "date": "${date}",
     "cards": [
       {
         "id": "card_1",
-        "topic": "Topic Name from Notes",
-        "type": "recall | rule_check | listening_dictation",
-        "front": "Clear question or prompt",
+        "topic": "Topic Name",
+        "type": "recall",
+        "front": "Question or prompt",
         "back": "Confirmed answer",
-        "spoken_text": "Exact target-language phrase to pronounce aloud",
-        "note": "Short pronunciation or grammar rule from notes"
+        "spoken_text": "Target language text to speak aloud",
+        "audio_reveal": "answer",
+        "requires_voice": true,
+        "note": "Pronunciation or grammar tip from notes"
       }
     ]
   }
-}`;
+}
+
+I will now share my classroom notes.`;
       }
 
-      function generateTextbookPrompt(course, titleVal, dateVal) {
-        const courseName = (course && course.course_name) || 'Spanish A1';
+      function generateTextbookPrompt(course, unitTitle, unitDate) {
+        const cName = (course && course.course_name) || 'Spanish A1';
         const langCode = (course && course.language_code) || 'es-ES';
-        const unitTitle = (titleVal && titleVal.trim()) || 'Unit 1';
-        const unitDate = (dateVal && dateVal.trim()) || new Date().toISOString().slice(0, 10);
+        const title = (unitTitle || 'Unit 1').trim();
+        const date = (unitDate || new Date().toISOString().slice(0, 10)).trim();
 
-        return `You are extracting a textbook lesson for SaySo from my uploaded textbook pages.
+        return `You are converting my attached textbook chapter and/or workbook exercises into an interactive practice lesson for the SaySo app.
 
-STRICT SOURCE-ONLY RULE:
-- Extract ONLY concepts, vocabulary, dialogues, and rules explicitly present in the uploaded pages.
-- Do NOT invent outside examples or extra vocabulary.
+STRICT GROUNDING & PRACTICE EXPANSION RULES:
+1. Source-Only Rule: Base ALL cards strictly on the vocabulary, dialogues, grammar tables, and exercises in the textbook/workbook pages I attach. Do NOT invent unrelated topics.
+2. Double Practice Coverage (2x Minimum): Convert EVERY exercise and item from the attached pages, PLUS generate extra practice drills using the exact same vocabulary and grammar patterns so the final JSON contains AT LEAST DOUBLE (2x) the total number of exercise items from the pages.
+3. Map Each Exercise to the Best Interactive Card Type:
+   - "mcq": Multiple-choice questions, binary choices (e.g., Él vs. Ella), reading comprehension (use optional "context_box": {"title": "...", "lines": ["..."]} for ID cards/texts and "visual_cue": "🗑️" emoji for object identification), or listening minimal pairs ("audio_reveal": "prompt").
+   - "match_pairs": Two-column matching exercises ("pairs": [{"left": "...", "right": "..."}]) for Q&A, professions-to-workplaces, or vocabulary pairs.
+   - "fill_blank": Missing words, verb conjugations, question words, missing syllables, or number math with "______" and 3-4 tappable "options" chips.
+   - "audio_order": Listening sequence drills ("sequence": ["phrase 1", "phrase 2", "phrase 3", "phrase 4"]) where the learner taps items in the order heard.
+   - "classify": Category sorting tables ("buckets": ["Cat A", "Cat B"], "items": [{"text": "...", "bucket": "Cat A"}]) such as Saludar/Despedirse or Masculino/Femenino/Ambos.
+   - "recall" / "rule_check" / "listening_dictation": Speaking drills ("requires_voice": true), grammar checks, and listening comprehension.
 
-STEP 1 (FIRST RESPONSE — VERIFY ONLY, DO NOT OUTPUT JSON YET):
-Summarize every Topic, key phrase, translation, and grammar rule from the textbook pages in plain text. Ask me to reply "Confirmed" (or correct anything first).
+TWO-STEP WORKFLOW (MANDATORY):
+- STEP 1 (DO THIS FIRST): Analyze the attached textbook/workbook pages and list all extracted Topics, Vocabulary, Grammar Rules, and Exercises in plain text for my review. Ask me to reply "Confirmed" (or provide corrections). DO NOT generate JSON yet.
+- STEP 2 (ONLY AFTER I REPLY "Confirmed"): Create a downloadable .json file using this exact schema:
 
-STEP 2 (ONLY AFTER I REPLY "Confirmed"):
-Generate a downloadable .json file following this exact schema:
 {
-  "course_name": "${courseName}",
+  "course_name": "${cName}",
   "language_code": "${langCode}",
   "unit": {
+    "id": "${cName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}",
     "track": "book_unit",
-    "title": "${unitTitle}",
-    "date": "${unitDate}",
+    "title": "${title}",
+    "date": "${date}",
     "cards": [
       {
         "id": "card_1",
-        "topic": "Textbook Section Topic",
-        "type": "recall | rule_check | listening_dictation",
-        "front": "Clear question or prompt",
-        "back": "Confirmed answer",
-        "spoken_text": "Exact target-language phrase to pronounce aloud",
-        "note": "Grammar or usage note from the textbook"
+        "topic": "Topic Name",
+        "type": "mcq",
+        "visual_cue": "",
+        "front": "Question prompt",
+        "back": "Exact matching option text",
+        "options": ["Option 1", "Option 2", "Option 3"],
+        "spoken_text": "Target language phrase to speak",
+        "note": "Explanation or grammar rule"
       }
     ]
   }
-}`;
+}
+
+I will now attach my textbook / workbook pages.`;
       }
 
+      // Import validated JSON lesson into the active (or newly auto-created) course
       function importJsonText(jsonStr, overrides = {}) {
-        let data = null;
-        try {
-          data = JSON.parse(jsonStr);
-        } catch (e) {
-          showErrorModal('Invalid JSON syntax:\n' + e.message);
-          return false;
-        }
+        const parsed = parseAndValidateJsonUpload(jsonStr, 'lesson.json', overrides);
+        if (!parsed) return false;
 
-        // Full Workspace Backup Import
-        if (data && Array.isArray(data.courses)) {
-          state.courses = data.courses;
-          migrateIndigoTypo(state.courses);
-          state.activeCourseId = data.activeCourseId || (state.courses[0] ? state.courses[0].course_id : '');
-          state.cardProgress = data.cardProgress || {};
-          saveState();
-          showToast(`Restored backup (${state.courses.length} course(s)).`);
-          return true;
-        }
-
-        // Single Lesson Unit Schema (supports both standard { unit: { cards } } and v1.1 { unit, cards })
-        const rawCards =
-          data && data.unit && Array.isArray(data.unit.cards)
-            ? data.unit.cards
-            : data && Array.isArray(data.cards)
-              ? data.cards
-              : null;
-
-        if (!data || typeof data !== 'object' || !data.unit || !rawCards) {
-          showErrorModal(
-            'JSON must include a "unit" object and a "cards" array.\n\nExample:\n{\n  "course_name": "Spanish A1",\n  "language_code": "es-ES",\n  "unit": {\n    "track": "daily_session",\n    "title": "Day 1",\n    "cards": [ ... ]\n  }\n}'
-          );
-          return false;
-        }
-
-        if (rawCards.length === 0) {
-          showErrorModal('The "cards" array cannot be empty.');
-          return false;
-        }
-
-        const normalizedCards = [];
-        for (let i = 0; i < rawCards.length; i++) {
-          const norm = normalizeCardSchema(rawCards[i], i);
-          if (!norm.front || !norm.back) {
-            showErrorModal(`Card #${i + 1} is missing a required question ("front"/"prompt") or answer ("back"/"answer") field.`);
-            return false;
-          }
-          normalizedCards.push(norm);
-        }
-
-        const jsonCourseName = (data.course_name || data.course_label || '').trim();
-        const jsonLangCode =
-          (data.language_code || (rawCards[0] && rawCards[0].audio_lang) || '').trim() || 'es-ES';
-
-        let targetCourse = overrides.targetCourse || getActiveCourse();
+        let targetCourse = getActiveCourse();
         if (!targetCourse) {
-          const cName = jsonCourseName || 'My Language Course';
-          targetCourse = state.courses.find(
-            (c) => c.course_name.toLowerCase() === cName.toLowerCase()
-          );
-          if (!targetCourse) {
-            targetCourse = {
-              course_id: 'course_' + Date.now(),
-              course_name: cName,
-              language_code: jsonLangCode,
-              units: []
-            };
-            state.courses.push(targetCourse);
-          }
+          const courseName = parsed.courseName || 'Spanish A1';
+          const langCode = parsed.languageCode || 'es-ES';
+          targetCourse = {
+            course_id: `course_${Date.now()}`,
+            course_name: courseName,
+            language_code: langCode,
+            units: []
+          };
+          state.courses.push(targetCourse);
+          state.activeCourseId = targetCourse.course_id;
         }
 
-        const rawTrack = (data.unit.track || data.track || '').toString().trim().toLowerCase();
-        const isBookTrack = rawTrack === 'book_unit' || rawTrack.includes('book') || rawTrack.includes('textbook');
-        const unitTrack =
-          overrides.track === 'book_unit' || overrides.track === 'daily_session'
-            ? overrides.track
-            : rawTrack
-              ? isBookTrack
-                ? 'book_unit'
-                : 'daily_session'
-              : 'daily_session';
-        const unitTitle =
-          (overrides.hasCustomTitle && overrides.title && overrides.title.trim()) ||
-          (data.unit.title && data.unit.title.trim()) ||
-          (overrides.title && overrides.title.trim()) ||
-          'Untitled Lesson';
-        const unitDate =
-          (data.unit.date && data.unit.date.trim()) ||
-          (overrides.date && overrides.date.trim()) ||
-          new Date().toISOString().slice(0, 10);
-        const rawUnitId = data.unit.unit_id || data.unit.id;
+        if (!Array.isArray(targetCourse.units)) {
+          targetCourse.units = [];
+        }
 
         const newUnit = {
-          unit_id: rawUnitId || 'unit_' + Date.now(),
-          track: unitTrack,
-          title: unitTitle,
-          date: unitDate,
-          cards: normalizedCards
+          id: parsed.unitId,
+          track: parsed.track,
+          title: parsed.unitTitle,
+          date: parsed.unitDate,
+          cards: parsed.cards
         };
 
-        const existingIdx = targetCourse.units.findIndex(
-          (u) =>
-            (rawUnitId && u.unit_id === rawUnitId) ||
-            (u.track === unitTrack && u.title.toLowerCase() === unitTitle.toLowerCase())
-        );
+        const existingIdx = targetCourse.units.findIndex((u) => u.id === newUnit.id);
         if (existingIdx >= 0) {
           targetCourse.units[existingIdx] = newUnit;
         } else {
           targetCourse.units.push(newUnit);
         }
 
-        migrateIndigoTypo(state.courses);
-        state.activeCourseId = targetCourse.course_id;
-        state.activeTrack = unitTrack;
-        state.s4Track = unitTrack;
-        state.selectedUnitId = newUnit.unit_id;
+        state.activeTrack = newUnit.track;
+        state.selectedUnitId = newUnit.id;
         state.selectedTopic = 'ALL';
         saveState();
-        showToast(`Saved "${unitTitle}" (${newUnit.cards.length} cards) into ${targetCourse.course_name}!`);
+        updateHeaderSubtitle();
+        showToast(`Saved "${newUnit.title}" (${newUnit.cards.length} cards) to ${targetCourse.course_name}!`);
         return true;
       }
 
-      function buildUserUploadedTryOutPack() {
-        const rawTryOutJson = {
-          schema_version: '1.1',
+      // Built-in Feature Tour Pack: Concise 11-card showcase combining Day 1 Notes highlights + every interactive card type
+      function buildFeatureTourUnit(track = 'daily_session') {
+        return {
           course_label: 'Spanish A1',
-          track: 'daily_session',
+          track,
           unit: {
-            id: 'spanish_a1_day_1',
-            sequence: 2,
-            title: 'Day 1',
-            date: '2026-12-14'
+            id: 'spanish_a1_feature_tour',
+            sequence: 1,
+            title: 'Sample Tour — Day 1 & Interactive Drills',
+            date: '2026-12-15'
           },
           cards: [
             {
-              id: 'spanish_a1_d1_c1',
+              id: 'tour_1_recall_voice',
+              topic: 'Day 1 Notes • Self-Introductions',
               type: 'recall',
-              topic: 'RAE & Alphabet Terms',
-              prompt: "What does the acronym 'RAE' stand for in your notes?",
-              answer: "Real Academia Española (written in notes as 'Real Academia de Espaniol')",
-              rule_or_note: "Corrected spelling uses 'Española' and 'ñ'.",
-              audio_cue: 'Real Academia Española',
+              front: "How do you say 'I am called Ajay' in Spanish from your Day 1 notes? (Try recording your voice!)",
+              back: 'Me llamo Ajay',
+              spoken_text: 'Me llamo Ajay',
               audio_reveal: 'answer',
               requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'RAE -> Real Academia de Espaniol',
-              confirmed: true
+              note: "Literally 'I call myself Ajay'; 'llamo' is noted with pronunciation '(yamo)'."
             },
             {
-              id: 'spanish_a1_d1_c2',
-              type: 'recall',
-              topic: 'RAE & Alphabet Terms',
-              prompt: "How do you say 'alphabets' in Spanish using the two terms from your notes?",
-              answer: 'abecedario / alfabeto',
-              rule_or_note: "Both terms appear in your notes for 'alphabets'.",
-              audio_cue: 'abecedario, alfabeto',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'abecedario / alfabeto (alphabets)',
-              confirmed: true
+              id: 'tour_2_audio_order',
+              topic: 'Textbook • Audio Sequence Order',
+              type: 'audio_order',
+              front: 'Listen to the 4 greetings and farewells, then tap them in the exact order you hear them.',
+              sequence: ['Buenos días', '¡Hasta luego!', '¿Qué tal?', '¡Adiós!'],
+              note: 'Section 0 Ex. 3: Tap "Play Sequence" (or "0.75x Slow") and tap the tiles in the order spoken.'
             },
             {
-              id: 'spanish_a1_d1_c3',
+              id: 'tour_3_classify_2bucket',
+              topic: 'Workbook • 2-Bucket Sorting',
+              type: 'classify',
+              front: 'Sort each Spanish expression into SALUDAR (Greeting) or DESPEDIRSE (Farewell).',
+              buckets: ['Saludar', 'Despedirse'],
+              items: [
+                { text: 'Buenos días', bucket: 'Saludar' },
+                { text: '¡Hasta mañana!', bucket: 'Despedirse' },
+                { text: '¿Cómo estás?', bucket: 'Saludar' }
+              ],
+              note: 'Unit 1 Ex. 2: Hola, Buenos días, and ¿Cómo estás? greet someone; ¡Adiós! and ¡Hasta mañana! say goodbye.'
+            },
+            {
+              id: 'tour_4_mcq_context',
+              topic: 'Workbook • Context Card + MCQ',
+              type: 'mcq',
+              visual_cue: '🪪',
+              context_box: {
+                title: 'DOCUMENTO NACIONAL DE IDENTIDAD (ESPAÑA)',
+                lines: [
+                  'PRIMER APELLIDO: MORENO  •  SEGUNDO APELLIDO: RODRÍGUEZ',
+                  'NOMBRE: MIGUEL  •  SEXO: M  •  NACIONALIDAD: ESP',
+                  'FECHA DE NACIMIENTO: 25 01 1964'
+                ]
+              },
+              front: 'Based on Miguel’s Spanish DNI card above, what is his first surname (primer apellido)?',
+              back: 'Moreno',
+              options: ['Moreno', 'Rodríguez', 'Miguel'],
+              spoken_text: 'Se llama Miguel Moreno Rodríguez',
+              note: 'Unit 1 Ex. 19–20: In Spain, people have two surnames — primer apellido (father’s) and segundo apellido (mother’s).'
+            },
+            {
+              id: 'tour_5_match_pairs',
+              topic: 'Workbook • Two-Column Match',
+              type: 'match_pairs',
+              front: 'Match each personal question on the left with its logical answer on the right.',
+              pairs: [
+                { left: '¿Cómo te llamas?', right: 'Federica.' },
+                { left: '¿Cuántos años tienes?', right: '25.' },
+                { left: '¿En qué trabajas?', right: 'Soy profesora de italiano.' },
+                { left: '¿Dónde trabajas?', right: 'En una escuela de idiomas.' }
+              ],
+              spoken_text: '¿Cómo te llamas? Me llamo Federica.',
+              note: "Unit 1 Ex. 7: '¿En qué trabajas?' asks for your job; '¿Dónde trabajas?' asks for your workplace."
+            },
+            {
+              id: 'tour_6_fill_blank',
+              topic: 'Day 1 Notes • Fill-in-the-Blank',
+              type: 'fill_blank',
+              front: 'Soy Indio, ______ Karnataka.',
+              back: 'de',
+              options: ['de', 'en', 'soy', 'y'],
+              spoken_text: 'Soy Indio, de Karnataka',
+              note: "Day 1 Notes: Use 'de' for origin ('de Karnataka') and 'en' for location ('en Bangalore')."
+            },
+            {
+              id: 'tour_7_mcq_visual',
+              topic: 'Textbook • Visual Object ID',
+              type: 'mcq',
+              visual_cue: '🗑️',
+              front: "In Section 0 ('En el aula'), which Spanish word names this classroom object?",
+              back: 'la papelera',
+              options: ['la papelera', 'la pizarra', 'el estuche', 'la mochila'],
+              spoken_text: 'la papelera',
+              note: 'Section 0 Ex. 5A: papelera = wastebasket, pizarra = board, estuche = pencil case, mochila = backpack.'
+            },
+            {
+              id: 'tour_8_classify_3bucket',
+              topic: 'Workbook • 3-Bucket Grammar Sort',
+              type: 'classify',
+              front: 'Classify each profession or nationality by its grammatical gender ending.',
+              buckets: ['Masculino', 'Femenino', 'Ambos (M & F)'],
+              items: [
+                { text: 'camarero', bucket: 'Masculino' },
+                { text: 'brasileña', bucket: 'Femenino' },
+                { text: 'estudiante', bucket: 'Ambos (M & F)' }
+              ],
+              note: 'Unit 1 Ex. 16: Words ending in -e (estudiante) stay the same for both men and women.'
+            },
+            {
+              id: 'tour_9_mcq_listening',
+              topic: 'Workbook • Listening Minimal Pair',
+              type: 'mcq',
+              front: 'Listen to the number spoken aloud and tap the matching digits.',
+              back: '15',
+              options: ['15', '50', '5'],
+              spoken_text: 'quince',
+              audio_reveal: 'prompt',
+              note: 'Unit 1 Ex. 14: quince = 15, whereas cincuenta = 50.'
+            },
+            {
+              id: 'tour_10_rule_check',
+              topic: 'Day 1 Notes • RAE & Ñ Rule',
               type: 'rule_check',
-              topic: 'RAE & Alphabet Terms',
-              prompt: "Why is 'Real Academia de Espaniol' corrected to 'Real Academia Española', and how is the letter 'Ñ' pronounced?",
-              answer: "'Española' uses 'ñ' (pronounced 'enye') and matches feminine 'Academia'.",
-              rule_or_note: "In your alphabet list, 'ñ' is noted as 'enye'.",
-              audio_cue: 'eñe',
+              front: "Why is 'Real Academia de Espaniol' corrected to 'Real Academia Española', and how is 'Ñ' pronounced?",
+              back: "'Española' uses 'ñ' (pronounced 'enye') and matches feminine 'Academia'.",
+              spoken_text: 'Real Academia Española',
               audio_reveal: 'answer',
               requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'RAE -> Real Academia de Espaniol; ñ - enye',
-              confirmed: true
+              note: "In your Day 1 alphabet list, 'ñ' is noted as 'enye'."
             },
             {
-              id: 'spanish_a1_d1_c4',
-              type: 'listening',
-              topic: 'RAE & Alphabet Terms',
-              prompt: 'Listen to the audio and state its English meaning.',
-              answer: 'alphabets',
-              rule_or_note: 'Spanish words: abecedario / alfabeto.',
-              audio_cue: 'abecedario, alfabeto',
+              id: 'tour_11_listening_dict',
+              topic: 'Day 1 Notes • Listening Recall',
+              type: 'listening_dictation',
+              front: 'Listen to the audio cue and state its meaning in English.',
+              back: 'I live in Bangalore',
+              spoken_text: 'Vivo en Bangalore',
               audio_reveal: 'prompt',
               requires_voice: false,
-              audio_lang: 'es-ES',
-              source_note: 'abecedario / alfabeto (alphabets)',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c5',
-              type: 'recall',
-              topic: 'Self-Introductions',
-              prompt: "How do you say 'I am called Ajay' in Spanish from your notes?",
-              answer: 'Me llamo Ajay',
-              rule_or_note: "Literally 'I call myself Ajay'; 'llamo' is noted with pronunciation '(yamo)'.",
-              audio_cue: 'Me llamo Ajay',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Me llamo Ajay (yamo) I myself called Ajay',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c6',
-              type: 'recall',
-              topic: 'Self-Introductions',
-              prompt: "How do you say 'I am Indian, from Karnataka' in Spanish?",
-              answer: 'Soy Indio, de Karnataka',
-              rule_or_note: "'Soy' = I am; 'de' = from.",
-              audio_cue: 'Soy Indio, de Karnataka',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Soy Indio, de Karnataka (I am) (from)',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c7',
-              type: 'recall',
-              topic: 'Self-Introductions',
-              prompt: "How do you say 'I live in Bangalore' in Spanish?",
-              answer: 'Vivo en Bangalore',
-              rule_or_note: "'Vivo' = I live; 'en' = in.",
-              audio_cue: 'Vivo en Bangalore',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Vivo en Bangalore (I live) (in)',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c8',
-              type: 'rule_check',
-              topic: 'Self-Introductions',
-              prompt: "In 'Me llamo Ajay', how does 'll' sound according to your notes, and what is the difference between 'de' and 'en'?",
-              answer: "'ll' is pronounced like 'y' ('yamo'); 'de' means 'from' and 'en' means 'in'.",
-              rule_or_note: "Use 'de' for origin ('de Karnataka') and 'en' for location ('en Bangalore').",
-              audio_cue: 'Me llamo Ajay',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Me llamo Ajay (yamo); Soy Indigo, de Karnataka; Vivo en Bangalore',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c9',
-              type: 'listening',
-              topic: 'Self-Introductions',
-              prompt: 'Listen to the audio and state its meaning in English.',
-              answer: 'I live in Bangalore',
-              rule_or_note: 'Spanish phrase: Vivo en Bangalore.',
-              audio_cue: 'Vivo en Bangalore',
-              audio_reveal: 'prompt',
-              requires_voice: false,
-              audio_lang: 'es-ES',
-              source_note: 'Vivo en Bangalore (I live) (in)',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c10',
-              type: 'recall',
-              topic: 'Vowels (Vocales)',
-              prompt: "What is the Spanish word for 'Vowels' and what are the five vowels listed in your notes?",
-              answer: 'Vocales: a, e, i, o, u',
-              rule_or_note: 'Pronounced in your notes as: aa, a, e, o, ou (you).',
-              audio_cue: 'a, e, i, o, u',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Vocales / Vowels - a, e, i, o, u',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c12',
-              type: 'rule_check',
-              topic: 'Vowels (Vocales)',
-              prompt: "How does the spelling of 'International' change in Spanish ('Internacional') according to your notes?",
-              answer: "The English 't' becomes 'c' in 'Internacional'.",
-              rule_or_note: 'Spelled letter-by-letter in your notes: i - n - t - e - r - n - a - c - i - o - n - a - l.',
-              audio_cue: 'Internacional',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'International -> Internacional',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c13',
-              type: 'listening',
-              topic: 'Vowels (Vocales)',
-              prompt: 'Listen to the audio and identify the Spanish word and its English meaning.',
-              answer: 'Internacional (International)',
-              rule_or_note: "Spelled with 'c' instead of 't'.",
-              audio_cue: 'Internacional',
-              audio_reveal: 'prompt',
-              requires_voice: false,
-              audio_lang: 'es-ES',
-              source_note: 'International -> Internacional',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c14',
-              type: 'recall',
-              topic: 'Syllable & Gender Basics',
-              prompt: "What do 'niño' and 'niña' mean in your notes?",
-              answer: "'niño' = girl and 'niña' = boy as written in your notes (standard Spanish: 'niño' = boy, 'niña' = girl).",
-              rule_or_note: "Note lists 'niño - Girl' and 'niña - Boy'; standard Spanish reverses these.",
-              audio_cue: 'niño, niña',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'niño - Girl / niña - Boy',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c15',
-              type: 'recall',
-              topic: 'Syllable & Gender Basics',
-              prompt: "Produce the syllable rows for 'N' and 'Ñ' from your notes.",
-              answer: 'Na, Ne, No, Ni, Nu and Ña, Ñe, Ño, Ñi, Ñu',
-              rule_or_note: 'Your notes also list Pa, Pe, Po, Pi, Pu above them.',
-              audio_cue: 'ña, ñe, ño, ñi, ñu',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Na Ne No Ni Nu / Ña Ñe Ño Ñi Ñu',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c16',
-              type: 'rule_check',
-              topic: 'Syllable & Gender Basics',
-              prompt: "How does adding the tilde (~) in 'Ñ' change the syllables compared to 'N'?",
-              answer: "It turns 'N' syllables (na, ne, no, ni, nu) into palatal 'Ñ' syllables (ña, ñe, ño, ñi, ñu).",
-              rule_or_note: "Ñ is a distinct letter in the Spanish alphabet ('enye').",
-              audio_cue: 'ña, ñe, ño, ñi, ñu',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Na Ne No Ni Nu / Ña Ñe Ño Ñi Ñu',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c17',
-              type: 'listening',
-              topic: 'Syllable & Gender Basics',
-              prompt: 'Listen to the audio and state its English meaning as written in your notes.',
-              answer: "Girl (as written in your notes for 'niño'; standard Spanish: Boy)",
-              rule_or_note: 'Word spoken: niño.',
-              audio_cue: 'niño',
-              audio_reveal: 'prompt',
-              requires_voice: false,
-              audio_lang: 'es-ES',
-              source_note: 'niño - Girl',
-              confirmed: true
-            },
-            {
-              id: 'spanish_a1_d1_c18',
-              type: 'recall',
-              topic: 'Two Vowels Together',
-              prompt: "List the two-vowel combinations from the 'Two Vowels Together' section of your notes.",
-              answer: 'ue, ie, ae, ua',
-              rule_or_note: 'Practiced with Pue, Pie, Pae, Pura.',
-              audio_cue: 'Pue, Pie, Pae, Pura',
-              audio_reveal: 'answer',
-              requires_voice: true,
-              audio_lang: 'es-ES',
-              source_note: 'Two Vowels together / Pue Pie Pae Pura',
-              confirmed: true
+              note: 'Day 1 Notes: Vivo en Bangalore (Vivo = I live; en = in).'
             }
           ]
         };
-
-        importJsonText(JSON.stringify(rawTryOutJson), {
-          targetCourse: getActiveCourse() || undefined
-        });
       }
 
-      function navigateTo(screenId) {
-        stopAllAudioPlayback();
-        stopActiveRecordingStream();
-        state.screen = screenId;
+      function loadFullSamplePack(preferredTrack = 'daily_session') {
+        const targetTrack = preferredTrack === 'book_unit' ? 'book_unit' : 'daily_session';
+        const tourUnit = buildFeatureTourUnit(targetTrack);
+        if (!importJsonText(JSON.stringify(tourUnit), { track: targetTrack })) return false;
 
+        const course = getActiveCourse();
+        if (course && Array.isArray(course.units)) {
+          course.units = course.units.filter(
+            (u) => u.id !== 'spanish_a1_day_1' && u.id !== 'spanish_a1_unit_1_showcase'
+          );
+        }
+
+        state.activeTrack = targetTrack;
+        state.selectedUnitId = 'spanish_a1_feature_tour';
+        state.selectedTopic = 'ALL';
+        saveState();
+        showToast('Loaded 11-card Feature Tour (Day 1 Notes + all interactive exercise types)!');
+        return true;
+      }
+
+      // Navigation & Screen Rendering
+      function navigateTo(screenId) {
+        if (state.screen === '2' && screenId !== '2') {
+          if (state.runner.isRecording) {
+            stopVoiceRecording();
+          }
+          stopAllAudioPlayback();
+        }
+        state.screen = screenId;
         ['1', '2', '3', '4'].forEach((id) => {
-          const el = document.getElementById('screen-' + id);
+          const el = document.getElementById(`screen-${id}`);
           if (el) {
             if (id === screenId) el.classList.remove('hidden');
             else el.classList.add('hidden');
           }
         });
-
-        const course = getActiveCourse();
-        const subtitle = document.getElementById('header-subtitle');
-        if (course && subtitle) {
-          subtitle.textContent = `${course.course_name} (${course.language_code})`;
-        } else if (subtitle) {
-          subtitle.textContent = 'Interactive Practice Runner';
-        }
-
+        updateHeaderSubtitle();
         if (screenId === '1') renderScreen1();
-        if (screenId === '2') renderRunnerCard();
-        if (screenId === '3') renderScreen3();
-        if (screenId === '4') renderScreen4();
+        else if (screenId === '2') renderRunnerCard();
+        else if (screenId === '3') renderScreen3();
+        else if (screenId === '4') renderScreen4();
+      }
+
+      function updateHeaderSubtitle() {
+        const sub = document.getElementById('header-subtitle');
+        if (!sub) return;
+        if (state.screen === '2' && state.runner.isTemporaryDemo) {
+          sub.textContent = 'Interactive Exercises Preview';
+          return;
+        }
+        const course = getActiveCourse();
+        if (!course) {
+          sub.textContent = 'Interactive Practice Runner';
+        } else {
+          sub.textContent = `${course.course_name} (${course.language_code})`;
+        }
       }
 
       function renderScreen1() {
@@ -1757,46 +1893,40 @@ Generate a downloadable .json file following this exact schema:
         zeroState.classList.add('hidden');
         activeWorkspace.classList.remove('hidden');
 
+        // Populate course dropdown
         const courseSelect = document.getElementById('s1-course-select');
         courseSelect.innerHTML = state.courses
           .map(
             (c) =>
-              `<option value="${escapeHtml(c.course_id)}" ${
-                c.course_id === state.activeCourseId ? 'selected' : ''
-              }>${escapeHtml(c.course_name)} (${escapeHtml(c.language_code)})</option>`
+              `<option value="${escapeHtml(c.course_id)}" ${c.course_id === state.activeCourseId ? 'selected' : ''}>${escapeHtml(c.course_name)} (${escapeHtml(c.language_code)})</option>`
           )
           .join('');
-
-        const course = getActiveCourse();
-        if (!course) return;
 
         // Track tabs styling
         const tabDaily = document.getElementById('tab-track-daily');
         const tabBook = document.getElementById('tab-track-book');
-        [
-          { el: tabDaily, track: 'daily_session' },
-          { el: tabBook, track: 'book_unit' }
-        ].forEach(({ el, track }) => {
-          if (state.activeTrack === track) {
-            el.className =
-              'py-3 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center bg-[#2563EB] text-white shadow';
-          } else {
-            el.className =
-              'py-3 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center text-[#94A3B8] hover:text-white';
-          }
-        });
+        if (state.activeTrack === 'daily_session') {
+          tabDaily.className = 'py-3 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center bg-[#2563EB] text-white shadow';
+          tabBook.className = 'py-3 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center text-[#94A3B8] hover:text-white';
+        } else {
+          tabBook.className = 'py-3 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center bg-[#2563EB] text-white shadow';
+          tabDaily.className = 'py-3 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center text-[#94A3B8] hover:text-white';
+        }
 
-        const units = getFilteredUnits(course, state.activeTrack);
+        const course = getActiveCourse();
+        const unitsInTrack = (course && course.units ? course.units : []).filter((u) => u.track === state.activeTrack);
+
+        const emptyBox = document.getElementById('s1-empty-track-box');
         const unitSelect = document.getElementById('s1-unit-select');
-        const unitDateEl = document.getElementById('s1-unit-date');
-        const emptyTrackBox = document.getElementById('s1-empty-track-box');
+        const unitDateLabel = document.getElementById('s1-unit-date');
+        const chipsContainer = document.getElementById('s1-topic-chips');
         const btnStart = document.getElementById('btn-start-practice');
 
-        if (units.length === 0) {
-          unitSelect.innerHTML = `<option value="ALL">No lessons in this track yet</option>`;
-          unitDateEl.textContent = '';
-          emptyTrackBox.classList.remove('hidden');
-          document.getElementById('s1-topic-chips').innerHTML = '';
+        if (unitsInTrack.length === 0) {
+          emptyBox.classList.remove('hidden');
+          unitSelect.innerHTML = '<option value="ALL">No lessons in this track yet</option>';
+          unitDateLabel.textContent = '';
+          chipsContainer.innerHTML = '';
           document.getElementById('s1-queue-count').textContent = '0 cards';
           document.getElementById('s1-mastered-count').textContent = '0 Mastered';
           document.getElementById('s1-review-count').textContent = '0 Need Review';
@@ -1804,106 +1934,186 @@ Generate a downloadable .json file following this exact schema:
           return;
         }
 
-        emptyTrackBox.classList.add('hidden');
-        if (state.selectedUnitId !== 'ALL' && !units.some((u) => u.unit_id === state.selectedUnitId)) {
+        emptyBox.classList.add('hidden');
+        if (state.selectedUnitId !== 'ALL' && !unitsInTrack.some((u) => u.id === state.selectedUnitId)) {
           state.selectedUnitId = 'ALL';
         }
 
-        const totalCardsInTrack = units.reduce((acc, u) => acc + (u.cards ? u.cards.length : 0), 0);
-        if (units.length === 1) {
-          state.selectedUnitId = units[0].unit_id;
-          unitSelect.innerHTML = `<option value="${escapeHtml(units[0].unit_id)}" selected>${escapeHtml(units[0].title)} (${units[0].cards ? units[0].cards.length : 0} cards)</option>`;
+        const totalCardsInTrack = unitsInTrack.reduce((acc, u) => acc + (u.cards ? u.cards.length : 0), 0);
+        const unitOptions = [
+          `<option value="ALL" ${state.selectedUnitId === 'ALL' ? 'selected' : ''}>All Lessons (${unitsInTrack.length} units • ${totalCardsInTrack} cards)</option>`,
+          ...unitsInTrack.map(
+            (u) =>
+              `<option value="${escapeHtml(u.id)}" ${state.selectedUnitId === u.id ? 'selected' : ''}>${escapeHtml(u.title)} (${u.cards.length} cards)</option>`
+          )
+        ];
+        unitSelect.innerHTML = unitOptions.join('');
+
+        if (state.selectedUnitId !== 'ALL') {
+          const selUnit = unitsInTrack.find((u) => u.id === state.selectedUnitId);
+          unitDateLabel.textContent = selUnit && selUnit.date ? selUnit.date : '';
         } else {
-          unitSelect.innerHTML =
-            `<option value="ALL" ${state.selectedUnitId === 'ALL' ? 'selected' : ''}>All Lessons (${units.length} units • ${totalCardsInTrack} cards)</option>` +
-            units
-              .map(
-                (u) =>
-                  `<option value="${escapeHtml(u.unit_id)}" ${
-                    state.selectedUnitId === u.unit_id ? 'selected' : ''
-                  }>${escapeHtml(u.title)} (${u.cards ? u.cards.length : 0} cards)</option>`
-              )
-              .join('');
+          unitDateLabel.textContent = '';
         }
 
-        const selectedUnitObj = units.find((u) => u.unit_id === state.selectedUnitId);
-        unitDateEl.textContent = selectedUnitObj && selectedUnitObj.date ? selectedUnitObj.date : '';
+        // Gather topics from selected unit(s)
+        const unitsForTopics =
+          state.selectedUnitId === 'ALL'
+            ? unitsInTrack
+            : unitsInTrack.filter((u) => u.id === state.selectedUnitId);
+        const topics = Array.from(
+          new Set(
+            unitsForTopics.flatMap((u) => (u.cards || []).map((c) => c.topic || 'General'))
+          )
+        );
 
-        // Topic chips
-        const topics = getAvailableTopics(units, state.selectedUnitId);
         if (state.selectedTopic !== 'ALL' && !topics.includes(state.selectedTopic)) {
           state.selectedTopic = 'ALL';
         }
 
-        const chipsContainer = document.getElementById('s1-topic-chips');
-        const allChipActive = state.selectedTopic === 'ALL';
+        const allChipCls =
+          state.selectedTopic === 'ALL'
+            ? 'px-3 py-1.5 rounded-full text-xs font-semibold bg-[#38BDF8] text-[#0B0F17] shadow transition-colors'
+            : 'px-3 py-1.5 rounded-full text-xs font-medium bg-[#182234] border border-[#243248] text-[#94A3B8] hover:text-white transition-colors';
+
         chipsContainer.innerHTML =
-          `<button data-topic="ALL" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
-            allChipActive
-              ? 'bg-[#38BDF8]/15 border-[#38BDF8] text-[#38BDF8]'
-              : 'bg-[#182234] border-[#243248] text-[#94A3B8] hover:text-white'
-          }">All Topics</button>` +
+          `<button type="button" data-topic="ALL" class="${allChipCls}">All Topics</button>` +
           topics
             .map((t) => {
               const active = state.selectedTopic === t;
-              return `<button data-topic="${escapeHtml(t)}" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
-                active
-                  ? 'bg-[#38BDF8]/15 border-[#38BDF8] text-[#38BDF8]'
-                  : 'bg-[#182234] border-[#243248] text-[#94A3B8] hover:text-white'
-              }">${escapeHtml(t)}</button>`;
+              const cls = active
+                ? 'px-3 py-1.5 rounded-full text-xs font-semibold bg-[#38BDF8] text-[#0B0F17] shadow transition-colors'
+                : 'px-3 py-1.5 rounded-full text-xs font-medium bg-[#182234] border border-[#243248] text-[#94A3B8] hover:text-white transition-colors';
+              return `<button type="button" data-topic="${escapeHtml(t)}" class="${cls}">${escapeHtml(t)}</button>`;
             })
             .join('');
 
-        chipsContainer.querySelectorAll('button[data-topic]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            state.selectedTopic = btn.getAttribute('data-topic');
-            saveState();
-            renderScreen1();
-          });
+        const filteredCards = getFilteredCards();
+        let mastered = 0;
+        let review = 0;
+        filteredCards.forEach((c) => {
+          const st = state.cardProgress[c.id];
+          if (st === 'mastered') mastered++;
+          else if (st === 'review') review++;
         });
 
-        const queue = getReadyQueue(course, state.activeTrack, state.selectedUnitId, state.selectedTopic);
-        const masteredCount = queue.filter((c) => state.cardProgress[c.id] === 'mastered').length;
-        const reviewCount = queue.filter((c) => state.cardProgress[c.id] === 'review').length;
-
-        document.getElementById('s1-queue-count').textContent = `${queue.length} ${
-          queue.length === 1 ? 'card' : 'cards'
-        }`;
-        document.getElementById('s1-mastered-count').textContent = `${masteredCount} Mastered`;
-        document.getElementById('s1-review-count').textContent = `${reviewCount} Need Review`;
-        btnStart.disabled = queue.length === 0;
-        btnStart.querySelector('span').textContent =
-          queue.length > 0 ? `Start Practice (${queue.length} cards)` : 'Start Practice';
+        document.getElementById('s1-queue-count').textContent = `${filteredCards.length} card${filteredCards.length === 1 ? '' : 's'}`;
+        document.getElementById('s1-mastered-count').textContent = `${mastered} Mastered`;
+        document.getElementById('s1-review-count').textContent = `${review} Need Review`;
+        btnStart.disabled = filteredCards.length === 0;
+        const startSpan = btnStart.querySelector('span');
+        if (startSpan) {
+          startSpan.textContent = filteredCards.length > 0 ? `Start Practice (${filteredCards.length})` : 'Start Practice';
+        }
       }
 
-      function startPracticeSession(customQueue = null) {
-        const course = getActiveCourse();
-        if (!course) return;
-        const queue =
-          customQueue ||
-          getReadyQueue(course, state.activeTrack, state.selectedUnitId, state.selectedTopic);
-
-        if (!queue || queue.length === 0) {
+      function startPracticeSession(customQueue = null, isTemporary = false) {
+        const cards = customQueue || getFilteredCards();
+        if (!cards || cards.length === 0) {
           showToast('No cards available in this selection.');
           return;
         }
 
+        // Prioritize cards needing review first, then unseen, then mastered
+        const prioritized = isTemporary
+          ? cards.slice()
+          : cards.slice().sort((a, b) => {
+              const score = (id) => {
+                const st = state.cardProgress[id];
+                if (st === 'review') return 0;
+                if (!st) return 1;
+                return 2;
+              };
+              return score(a.id) - score(b.id);
+            });
+
         state.runner = {
           ...state.runner,
-          queue,
+          queue: prioritized,
           index: 0,
           revealed: false,
+          isTemporaryDemo: Boolean(isTemporary),
           sessionGotIt: 0,
           sessionReview: 0,
           topicStats: {},
           missedIds: [],
           isRecording: false,
           tempClipUrl: null,
-          autoPlayedClip: false
+          autoPlayedClip: false,
+          interactiveCardId: null,
+          mcqSelected: null,
+          fillSelected: null,
+          fillInputValue: '',
+          matchLeftSelected: null,
+          matchMatchedLefts: [],
+          matchWrongPair: null,
+          matchShuffledRight: [],
+          orderShuffledItems: [],
+          orderSelectedIndices: [],
+          orderChecked: false,
+          orderPlayingIdx: -1,
+          classifyItemIdx: 0,
+          classifyResults: [],
+          classifyFlash: null
         };
 
-        saveSessionSnapshot();
+        if (!isTemporary) {
+          saveSessionSnapshot();
+        }
         navigateTo('2');
+      }
+
+      function ensureInteractiveCardState(card) {
+        const r = state.runner;
+        const cardKey = `${r.index}_${card.id}`;
+        if (r.interactiveCardId === cardKey) return;
+        r.interactiveCardId = cardKey;
+        r.mcqSelected = null;
+        r.fillSelected = null;
+        r.fillInputValue = '';
+        r.matchLeftSelected = null;
+        r.matchMatchedLefts = [];
+        r.matchWrongPair = null;
+        r.orderSelectedIndices = [];
+        r.orderChecked = false;
+        r.orderPlayingIdx = -1;
+        r.classifyItemIdx = 0;
+        r.classifyResults = [];
+        r.classifyFlash = null;
+
+        if (card.type === 'match_pairs' && Array.isArray(card.pairs)) {
+          const rights = card.pairs.map((p, origIdx) => ({ text: p.right, origIdx }));
+          for (let i = rights.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [rights[i], rights[j]] = [rights[j], rights[i]];
+          }
+          if (
+            rights.length > 1 &&
+            rights.every((val, idx) => val.origIdx === idx)
+          ) {
+            rights.push(rights.shift());
+          }
+          r.matchShuffledRight = rights;
+        } else {
+          r.matchShuffledRight = [];
+        }
+
+        if (card.type === 'audio_order' && Array.isArray(card.sequence)) {
+          const shuffled = card.sequence.map((text, origIdx) => ({ text, origIdx }));
+          for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+          }
+          if (
+            shuffled.length > 1 &&
+            shuffled.every((val, idx) => val.origIdx === idx)
+          ) {
+            shuffled.push(shuffled.shift());
+          }
+          r.orderShuffledItems = shuffled;
+        } else {
+          r.orderShuffledItems = [];
+        }
       }
 
       function renderRunnerCard() {
@@ -1915,6 +2125,7 @@ Generate a downloadable .json file following this exact schema:
         }
 
         const card = r.queue[r.index];
+        ensureInteractiveCardState(card);
         const total = r.queue.length;
         const pct = Math.round(((r.index + 1) / total) * 100);
 
@@ -1926,133 +2137,521 @@ Generate a downloadable .json file following this exact schema:
           pronunciation: 'Speaking',
           rule_check: 'Rule Check',
           listening: 'Listening',
-          listening_dictation: 'Listening'
+          listening_dictation: 'Listening',
+          mcq: 'Multiple Choice',
+          match_pairs: 'Match Pairs',
+          fill_blank: 'Fill in Blank',
+          audio_order: 'Audio Order',
+          classify: 'Classify'
         };
         document.getElementById('runner-type-badge').textContent = typeLabelMap[card.type] || 'Practice';
 
-        const isListening = card.type === 'listening_dictation' || card.type === 'listening';
-        const promptAudioHtml = isListening
-          ? `<div class="flex flex-wrap items-center gap-2.5 pt-1">
-              <button id="btn-play-prompt-normal" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
-                <span>&#9654; Play Audio Cue</span>
-              </button>
-              <button id="btn-play-prompt-slow" class="px-3.5 py-2.5 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs font-semibold text-[#38BDF8] transition-colors">
-                0.75&times; Slow
-              </button>
+        const isListening =
+          card.type !== 'audio_order' &&
+          (card.type === 'listening_dictation' ||
+            card.type === 'listening' ||
+            card.audio_reveal === 'prompt');
+        const promptAudioHtml =
+          isListening && (card.spoken_text || card.audio_file)
+            ? `<div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <button id="btn-play-prompt-normal" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
+                  <span>&#9654; Play Audio Cue</span>
+                </button>
+                <button id="btn-play-prompt-slow" class="px-3.5 py-2.5 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs font-semibold text-[#38BDF8] transition-colors">
+                  0.75&times; Slow
+                </button>
+              </div>`
+            : '';
+
+        // Optional Context Mini-Document Card (e.g., Spanish DNI card)
+        const contextBoxHtml = card.context_box
+          ? `<div class="bg-[#0B0F17] border border-[#38BDF8]/40 rounded-xl p-3.5 sm:p-4 space-y-1.5 shadow-inner">
+              ${
+                card.context_box.title
+                  ? `<div class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">${escapeHtml(card.context_box.title)}</div>`
+                  : ''
+              }
+              <div class="space-y-1 text-xs sm:text-sm font-medium text-[#F8FAFC] leading-relaxed">
+                ${(card.context_box.lines || []).map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+              </div>
             </div>`
           : '';
 
-        const hasVoice = shouldShowVoicePractice(card);
-        let voiceBlock = '';
-        if (hasVoice) {
-          const needsMicSetup = r.micPermissionState !== 'granted';
-          if (needsMicSetup) {
-            const isDenied = r.micPermissionState === 'denied';
-            voiceBlock = `
-              <div class="bg-[#182234] border border-[#243248] rounded-xl p-4 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-bold uppercase tracking-wider text-[#A855F7]">Voice Practice</span>
-                  <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-[#0B0F17] border border-[#F59E0B]/40 text-[#F59E0B]">
-                    ${isDenied ? 'Mic Blocked' : 'Mic Permission Needed'}
-                  </span>
-                </div>
-                <p class="text-xs text-[#94A3B8] leading-relaxed">
-                  ${
-                    isDenied
-                      ? 'Microphone access is blocked in your browser site settings. Click the lock/tune icon in your address bar, allow Microphone, and tap Retry below.'
-                      : 'Allow microphone access once so you can record your voice and compare it against native pronunciation.'
-                  }
-                </p>
+        // Optional Visual Emoji / Icon Cue (e.g., classroom objects or tools)
+        const visualCueHtml = card.visual_cue
+          ? `<div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-[#182234] border border-[#243248] text-4xl shadow-md">
+              ${escapeHtml(card.visual_cue)}
+            </div>`
+          : '';
+
+        const hideTopHeadingForFillBlank =
+          card.type === 'fill_blank' && Array.isArray(card.options) && card.options.length > 0;
+
+        // Interactive Exercise Area (MCQ, Match Pairs, Fill-in-the-Blank, Audio Order, Classify)
+        let interactiveExerciseHtml = '';
+        if (card.type === 'mcq' && Array.isArray(card.options) && card.options.length > 0) {
+          const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+          const optionsHtml = card.options
+            .map((opt, idx) => {
+              const isSelected = r.mcqSelected === opt;
+              const isCorrect = opt.trim().toLowerCase() === (card.back || '').trim().toLowerCase();
+              let btnCls =
+                'bg-[#182234] hover:bg-[#1E293B] border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC]';
+              let badgeCls =
+                'bg-[#0B0F17] border-[#243248] text-[#38BDF8]';
+              let statusIcon = '';
+
+              if (r.mcqSelected !== null || r.revealed) {
+                if (isCorrect) {
+                  btnCls = 'bg-[#22C55E]/20 border-[#22C55E] text-[#F8FAFC]';
+                  badgeCls = 'bg-[#22C55E] border-[#22C55E] text-[#0B0F17]';
+                  statusIcon = '<span class="text-[#22C55E] font-bold text-sm ml-auto">&#10003;</span>';
+                } else if (isSelected) {
+                  btnCls = 'bg-[#EF4444]/20 border-[#EF4444] text-[#F8FAFC]';
+                  badgeCls = 'bg-[#EF4444] border-[#EF4444] text-white';
+                  statusIcon = '<span class="text-[#EF4444] font-bold text-sm ml-auto">&times;</span>';
+                } else {
+                  btnCls = 'bg-[#182234]/50 border-[#243248]/60 text-[#64748B]';
+                }
+              }
+
+              return `
                 <button
-                  id="btn-unlock-mic"
-                  ${r.micProbeInFlight ? 'disabled' : ''}
-                  class="w-full py-3.5 px-4 rounded-xl bg-[#0B0F17] hover:bg-[#121826] border border-[#38BDF8]/50 hover:border-[#38BDF8] disabled:opacity-50 text-[#38BDF8] text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2"
+                  type="button"
+                  data-mcq-idx="${idx}"
+                  ${r.mcqSelected !== null || r.revealed ? 'disabled' : ''}
+                  class="w-full p-3.5 sm:p-4 rounded-xl border text-left text-sm sm:text-base font-semibold transition-all flex items-center gap-3 ${btnCls}"
                 >
-                  <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
-                  </svg>
-                  <span>${r.micProbeInFlight ? 'Waiting for Browser Permission...' : isDenied ? 'Retry Microphone Access' : 'Enable Microphone Access'}</span>
+                  <span class="w-7 h-7 rounded-lg border text-xs font-bold flex items-center justify-center shrink-0 ${badgeCls}">${letters[idx] || idx + 1}</span>
+                  <span class="leading-snug">${escapeHtml(opt)}</span>
+                  ${statusIcon}
                 </button>
+              `;
+            })
+            .join('');
+
+          interactiveExerciseHtml = `
+            <div class="space-y-2.5 pt-1">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8] block">Tap Your Choice</span>
+              <div class="space-y-2">${optionsHtml}</div>
+            </div>
+          `;
+        } else if (card.type === 'match_pairs' && Array.isArray(card.pairs) && card.pairs.length > 0) {
+          const allMatched = r.revealed || r.matchMatchedLefts.length >= card.pairs.length;
+          const leftHtml = card.pairs
+            .map((p, idx) => {
+              const isMatched = allMatched || r.matchMatchedLefts.includes(idx);
+              const isSelected = !isMatched && r.matchLeftSelected === idx;
+              const isWrong = r.matchWrongPair && r.matchWrongPair.leftIdx === idx;
+              let cls =
+                'bg-[#182234] hover:bg-[#1E293B] border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC]';
+              if (isMatched) {
+                cls = 'bg-[#22C55E]/15 border-[#22C55E]/60 text-[#22C55E] cursor-default';
+              } else if (isWrong) {
+                cls = 'bg-[#EF4444]/20 border-[#EF4444] text-[#EF4444] animate-shake';
+              } else if (isSelected) {
+                cls = 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#38BDF8] ring-2 ring-[#38BDF8]/30';
+              }
+              return `
+                <button
+                  type="button"
+                  data-match-left="${idx}"
+                  ${isMatched ? 'disabled' : ''}
+                  class="w-full p-3 rounded-xl border text-left text-xs sm:text-sm font-semibold transition-all leading-snug ${cls}"
+                >
+                  ${isMatched ? '&#10003; ' : ''}${escapeHtml(p.left)}
+                </button>
+              `;
+            })
+            .join('');
+
+          const rightItems =
+            r.matchShuffledRight.length === card.pairs.length
+              ? r.matchShuffledRight
+              : card.pairs.map((p, origIdx) => ({ text: p.right, origIdx }));
+
+          const rightHtml = rightItems
+            .map((itemObj, rIdx) => {
+              const isMatched = allMatched || r.matchMatchedLefts.includes(itemObj.origIdx);
+              const isWrong = r.matchWrongPair && r.matchWrongPair.rightIdx === rIdx;
+              let cls =
+                'bg-[#182234] hover:bg-[#1E293B] border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC]';
+              if (isMatched) {
+                cls = 'bg-[#22C55E]/15 border-[#22C55E]/60 text-[#22C55E] cursor-default';
+              } else if (isWrong) {
+                cls = 'bg-[#EF4444]/20 border-[#EF4444] text-[#EF4444] animate-shake';
+              }
+              return `
+                <button
+                  type="button"
+                  data-match-right="${rIdx}"
+                  ${isMatched ? 'disabled' : ''}
+                  class="w-full p-3 rounded-xl border text-left text-xs sm:text-sm font-semibold transition-all leading-snug ${cls}"
+                >
+                  ${isMatched ? '&#10003; ' : ''}${escapeHtml(itemObj.text)}
+                </button>
+              `;
+            })
+            .join('');
+
+          interactiveExerciseHtml = `
+            <div class="space-y-2.5 pt-1">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Tap Left, Then Tap Match</span>
+                <span class="text-xs font-semibold text-[#94A3B8]">${allMatched ? card.pairs.length : r.matchMatchedLefts.length}/${card.pairs.length} matched</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="space-y-2">${leftHtml}</div>
+                <div class="space-y-2">${rightHtml}</div>
+              </div>
+            </div>
+          `;
+        } else if (card.type === 'fill_blank') {
+          const isAnswered = r.fillSelected !== null || r.revealed;
+          const displayFill = r.fillSelected || (r.revealed ? card.back : '______');
+          const isCorrect =
+            isAnswered &&
+            (r.fillSelected || card.back).trim().toLowerCase() === (card.back || '').trim().toLowerCase();
+
+          const blankBadgeCls = !isAnswered
+            ? 'inline-block px-3 py-0.5 mx-1 rounded-lg bg-[#38BDF8]/15 border border-dashed border-[#38BDF8] text-[#38BDF8] font-bold'
+            : isCorrect
+              ? 'inline-block px-3 py-0.5 mx-1 rounded-lg bg-[#22C55E]/20 border border-[#22C55E] text-[#22C55E] font-bold'
+              : 'inline-block px-3 py-0.5 mx-1 rounded-lg bg-[#EF4444]/20 border border-[#EF4444] text-[#EF4444] font-bold';
+
+          const blankRegex = /_{2,}|\[blank\]/i;
+          const escapedPrompt = escapeHtml(card.front || '');
+          const formattedSentence = blankRegex.test(card.front || '')
+            ? escapedPrompt.replace(blankRegex, `<span class="${blankBadgeCls}">${escapeHtml(displayFill)}</span>`)
+            : `${escapedPrompt} <span class="${blankBadgeCls}">${escapeHtml(displayFill)}</span>`;
+
+          if (Array.isArray(card.options) && card.options.length > 0) {
+            const chipsHtml = card.options
+              .map((opt, idx) => {
+                const isThisCorrect = opt.trim().toLowerCase() === (card.back || '').trim().toLowerCase();
+                const isThisSelected = r.fillSelected === opt;
+                let chipCls =
+                  'bg-[#182234] hover:bg-[#1E293B] border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC]';
+                if (isAnswered) {
+                  if (isThisCorrect) {
+                    chipCls = 'bg-[#22C55E]/20 border-[#22C55E] text-[#22C55E]';
+                  } else if (isThisSelected) {
+                    chipCls = 'bg-[#EF4444]/20 border-[#EF4444] text-[#EF4444]';
+                  } else {
+                    chipCls = 'bg-[#182234]/50 border-[#243248]/60 text-[#64748B]';
+                  }
+                }
+                return `
+                  <button
+                    type="button"
+                    data-fill-idx="${idx}"
+                    ${isAnswered ? 'disabled' : ''}
+                    class="px-4 py-2.5 rounded-xl border text-sm font-bold transition-all ${chipCls}"
+                  >
+                    ${escapeHtml(opt)}
+                  </button>
+                `;
+              })
+              .join('');
+
+            interactiveExerciseHtml = `
+              <div class="space-y-3 pt-1">
+                <div class="bg-[#0B0F17] border border-[#243248] rounded-xl p-4 text-base sm:text-lg font-semibold text-[#F8FAFC] leading-relaxed">
+                  ${formattedSentence}
+                </div>
+                <div class="space-y-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8] block">Tap Word / Syllable to Fill Blank</span>
+                  <div class="flex flex-wrap gap-2">${chipsHtml}</div>
+                </div>
               </div>
             `;
           } else {
-            const recBtnClass = r.isRecording
-              ? 'w-full py-3.5 px-4 rounded-xl bg-[#EF4444] text-white text-xs sm:text-sm font-bold shadow-lg transition-all flex items-center justify-center gap-2'
-              : 'w-full py-3.5 px-4 rounded-xl bg-[#0B0F17] hover:bg-[#121826] border border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC] text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2';
-
-            const clipPlayerHtml = r.tempClipUrl
-              ? `<div class="pt-1">
-                  <audio id="runner-self-audio" controls ${!r.autoPlayedClip ? 'autoplay' : ''} src="${r.tempClipUrl}" class="w-full h-10 rounded-lg"></audio>
-                </div>`
-              : '';
-
-            voiceBlock = `
-              <div class="bg-[#182234] border border-[#243248] rounded-xl p-4 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-bold uppercase tracking-wider text-[#A855F7]">Voice Practice</span>
-                  <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-[#0B0F17] border border-[#38BDF8]/30 text-[#38BDF8]">Easy &bull; Self-Compare</span>
+            interactiveExerciseHtml = `
+              <div class="space-y-3 pt-1">
+                <div class="bg-[#0B0F17] border border-[#243248] rounded-xl p-4 text-base sm:text-lg font-semibold text-[#F8FAFC] leading-relaxed">
+                  ${formattedSentence}
                 </div>
-                <button id="btn-record-voice" class="${recBtnClass}">
-                  <span>${r.isRecording ? '&#9632; Stop Recording' : '&#9679; Record My Pronunciation'}</span>
+                ${
+                  !isAnswered
+                    ? `<div class="flex gap-2">
+                        <input
+                          id="input-fill-blank"
+                          type="text"
+                          value="${escapeHtml(r.fillInputValue)}"
+                          placeholder="Type missing word..."
+                          class="flex-1 bg-[#182234] border border-[#243248] rounded-xl px-3.5 py-3 text-sm text-[#F8FAFC] focus:outline-none focus:border-[#38BDF8]"
+                        />
+                        <button
+                          id="btn-check-fill-blank"
+                          type="button"
+                          class="px-5 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-bold"
+                        >
+                          Check
+                        </button>
+                      </div>`
+                    : ''
+                }
+              </div>
+            `;
+          }
+        } else if (card.type === 'audio_order' && Array.isArray(card.sequence) && card.sequence.length > 0) {
+          const isChecked = r.orderChecked || r.revealed;
+          const items =
+            r.orderShuffledItems.length === card.sequence.length
+              ? r.orderShuffledItems
+              : card.sequence.map((text, origIdx) => ({ text, origIdx }));
+          const isPlaying = r.orderPlayingIdx >= 0;
+
+          const tilesHtml = items
+            .map((itemObj, idx) => {
+              const pickedPos = r.orderSelectedIndices.indexOf(idx);
+              const isPicked = pickedPos >= 0;
+              const expectedPos = itemObj.origIdx;
+
+              let tileCls =
+                'bg-[#182234] hover:bg-[#1E293B] border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC]';
+              let badgeHtml = `<span class="w-7 h-7 rounded-lg bg-[#0B0F17] border border-[#243248] text-xs font-bold text-[#64748B] flex items-center justify-center shrink-0">&bull;</span>`;
+
+              if (isChecked) {
+                const isPosCorrect = isPicked && pickedPos === expectedPos;
+                if (isPosCorrect) {
+                  tileCls = 'bg-[#22C55E]/20 border-[#22C55E] text-[#F8FAFC]';
+                  badgeHtml = `<span class="w-7 h-7 rounded-lg bg-[#22C55E] text-[#0B0F17] text-xs font-bold flex items-center justify-center shrink-0">${expectedPos + 1}</span>`;
+                } else {
+                  tileCls = 'bg-[#EF4444]/15 border-[#EF4444]/70 text-[#F8FAFC]';
+                  badgeHtml = `<span class="px-2 h-7 rounded-lg bg-[#EF4444] text-white text-[11px] font-bold flex items-center justify-center shrink-0">Was #${expectedPos + 1}</span>`;
+                }
+              } else if (isPicked) {
+                tileCls = 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#38BDF8] ring-2 ring-[#38BDF8]/25';
+                badgeHtml = `<span class="w-7 h-7 rounded-lg bg-[#38BDF8] text-[#0B0F17] text-xs font-bold flex items-center justify-center shrink-0">${pickedPos + 1}</span>`;
+              }
+
+              return `
+                <button
+                  type="button"
+                  data-order-idx="${idx}"
+                  ${isChecked ? 'disabled' : ''}
+                  class="w-full p-3.5 rounded-xl border text-left text-sm sm:text-base font-semibold transition-all flex items-center gap-3 ${tileCls}"
+                >
+                  ${badgeHtml}
+                  <span class="flex-1 leading-snug">${escapeHtml(itemObj.text)}</span>
                 </button>
-                ${clipPlayerHtml}
+              `;
+            })
+            .join('');
+
+          const allNumbered = !isChecked && r.orderSelectedIndices.length === card.sequence.length;
+          interactiveExerciseHtml = `
+            <div class="space-y-3 pt-1">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button id="btn-play-seq-normal" type="button" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
+                  <span>${isPlaying ? `&#9654; Speaking #${r.orderPlayingIdx + 1} of ${card.sequence.length}...` : `&#9654; Play Sequence (${card.sequence.length} items)`}</span>
+                </button>
+                <button id="btn-play-seq-slow" type="button" class="px-3.5 py-2.5 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs font-semibold text-[#38BDF8] transition-colors">
+                  0.75&times; Slow
+                </button>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Tap Tiles in Order Heard (1 &rarr; ${card.sequence.length})</span>
+                ${
+                  !isChecked && r.orderSelectedIndices.length > 0
+                    ? `<button id="btn-reset-order" type="button" class="text-xs font-semibold text-[#94A3B8] hover:text-white">Reset</button>`
+                    : ''
+                }
+              </div>
+              <div class="space-y-2">${tilesHtml}</div>
+              ${
+                allNumbered
+                  ? `<button id="btn-check-order" type="button" class="w-full py-3.5 px-5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#0B0F17] font-bold text-sm sm:text-base shadow-lg transition-all">
+                      Check Sequence Order
+                    </button>`
+                  : ''
+              }
+            </div>
+          `;
+        } else if (card.type === 'classify' && Array.isArray(card.items) && card.items.length > 0) {
+          const allSorted = r.revealed || r.classifyItemIdx >= card.items.length;
+          if (!allSorted) {
+            const curItem = card.items[r.classifyItemIdx];
+            const flash = r.classifyFlash;
+            const bucketBtnsHtml = card.buckets
+              .map((bName, bIdx) => {
+                let bStyle =
+                  'bg-[#182234] hover:bg-[#1E293B] border-[#243248] hover:border-[#38BDF8] text-[#F8FAFC]';
+                if (flash && flash.chosen === bName) {
+                  bStyle = flash.isRight
+                    ? 'bg-[#22C55E]/25 border-[#22C55E] text-[#22C55E]'
+                    : 'bg-[#EF4444]/25 border-[#EF4444] text-[#EF4444] animate-shake';
+                }
+                return `
+                  <button
+                    type="button"
+                    data-bucket-idx="${bIdx}"
+                    ${flash ? 'disabled' : ''}
+                    class="py-3.5 px-3 rounded-xl border text-xs sm:text-sm font-bold transition-all text-center leading-snug ${bStyle}"
+                  >
+                    ${escapeHtml(bName)}
+                  </button>
+                `;
+              })
+              .join('');
+
+            const gridColsClass = card.buckets.length === 3 ? 'grid-cols-3' : 'grid-cols-2';
+            interactiveExerciseHtml = `
+              <div class="space-y-3 pt-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Tap the Matching Category</span>
+                  <span class="text-xs font-semibold text-[#94A3B8]">Item ${r.classifyItemIdx + 1} of ${card.items.length}</span>
+                </div>
+                <div class="bg-[#0B0F17] border border-[#243248] rounded-xl p-5 text-center space-y-2.5">
+                  <div class="text-lg sm:text-xl font-bold text-[#F8FAFC]">${escapeHtml(curItem.text)}</div>
+                  <button id="btn-speak-classify-item" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs font-semibold text-[#38BDF8]">
+                    <span>&#9654; Listen</span>
+                  </button>
+                </div>
+                <div class="grid ${gridColsClass} gap-2.5">
+                  ${bucketBtnsHtml}
+                </div>
+              </div>
+            `;
+          } else {
+            const summaryRows = card.items
+              .map((it, idx) => {
+                const res = r.classifyResults[idx];
+                const isRight = res ? res.isRight : true;
+                const badgeCls = isRight
+                  ? 'bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]'
+                  : 'bg-[#EF4444]/15 border-[#EF4444]/40 text-[#EF4444]';
+                return `
+                  <div class="flex items-center justify-between gap-2 bg-[#0B0F17] border border-[#243248] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm">
+                    <span class="font-semibold text-[#F8FAFC]">${escapeHtml(it.text)}</span>
+                    <span class="px-2.5 py-0.5 rounded-lg border font-bold text-xs ${badgeCls}">
+                      ${isRight ? '&#10003;' : '&times;'} ${escapeHtml(it.bucket)}
+                    </span>
+                  </div>
+                `;
+              })
+              .join('');
+
+            interactiveExerciseHtml = `
+              <div class="space-y-2 pt-1">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-[#22C55E] block">Sorted Categories (${card.items.length}/${card.items.length})</span>
+                <div class="space-y-1.5">${summaryRows}</div>
               </div>
             `;
           }
         }
 
+        const hasVoice = shouldShowVoicePractice(card);
+        let voiceBlock = '';
+        if (hasVoice) {
+          const recBtnHtml = r.isRecording
+            ? `<button id="btn-record-toggle" class="relative w-full sm:w-auto px-5 py-3 rounded-xl bg-[#EF4444] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 shadow-lg">
+                <span class="w-2.5 h-2.5 rounded-full bg-white animate-ping"></span>
+                <span>Stop Recording</span>
+              </button>`
+            : `<button id="btn-record-toggle" class="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#38BDF8]/40 hover:border-[#38BDF8] text-[#38BDF8] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors">
+                <span>&#127908; Record My Voice</span>
+              </button>`;
+
+          const playbackBtnHtml = r.tempClipUrl
+            ? `<button id="btn-play-my-recording" class="w-full sm:w-auto px-4 py-3 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#22C55E]/50 text-[#22C55E] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors">
+                <span>&#9654; Play My Recording</span>
+              </button>`
+            : '';
+
+          voiceBlock = `
+            <div class="bg-[#0B0F17]/90 border border-[#243248] rounded-xl p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Voice Practice (Optional)</span>
+                ${r.isRecording ? '<span class="text-[11px] font-semibold text-[#EF4444]">Listening...</span>' : ''}
+              </div>
+              <div class="flex flex-col sm:flex-row flex-wrap gap-2.5">
+                ${recBtnHtml}
+                ${playbackBtnHtml}
+              </div>
+            </div>
+          `;
+        }
+
         let revealOrAnswerBlock = '';
         if (!r.revealed) {
-          revealOrAnswerBlock = `
-            <button
-              id="btn-reveal-answer"
-              class="w-full py-4 px-6 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base shadow-lg transition-all"
-            >
-              Reveal Answer &amp; Pronunciation
-            </button>
-          `;
+          const isInteractiveType =
+            card.type === 'mcq' ||
+            card.type === 'match_pairs' ||
+            card.type === 'fill_blank' ||
+            card.type === 'audio_order' ||
+            card.type === 'classify';
+          revealOrAnswerBlock = isInteractiveType
+            ? `<button
+                id="btn-reveal-answer"
+                class="w-full py-3 px-4 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs sm:text-sm font-semibold text-[#94A3B8] hover:text-white transition-all"
+              >
+                Show Answer &amp; Explanation
+              </button>`
+            : `<button
+                id="btn-reveal-answer"
+                class="w-full py-4 px-6 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-base shadow-lg transition-all"
+              >
+                Reveal Answer &amp; Pronunciation
+              </button>`;
         } else {
-          const noteHtml = card.note
-            ? `<div class="bg-[#0B0F17]/80 border border-[#243248] rounded-xl p-3.5 text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-                <strong class="text-[#38BDF8] font-semibold">Tip:</strong> ${escapeHtml(card.note)}
+          const hasAudioCue = Boolean(card.spoken_text || card.audio_file);
+          const answerAudioControls = hasAudioCue
+            ? `<div class="flex flex-wrap items-center gap-2 pt-1">
+                <button id="btn-play-answer-normal" class="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors">
+                  <span>&#9654; Play Native Audio</span>
+                </button>
+                <button id="btn-play-answer-slow" class="px-3.5 py-2.5 rounded-xl bg-[#182234] hover:bg-[#1E293B] border border-[#243248] text-xs font-semibold text-[#38BDF8] transition-colors">
+                  0.75&times; Slow
+                </button>
               </div>`
             : '';
 
-          const speakAnswerHtml =
-            card.spoken_text || card.audio_file
-              ? `<div class="flex flex-wrap items-center gap-2 pt-1">
-                  <button id="btn-play-answer-normal" class="px-4 py-2.5 rounded-xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-[#38BDF8] text-xs sm:text-sm font-semibold transition-colors">
-                    &#9654; Listen to Pronunciation
+          const noteHtml = card.note
+            ? `<div class="bg-[#182234] border-l-4 border-[#38BDF8] rounded-r-xl p-3.5 text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
+                <strong class="text-[#F8FAFC]">Tip / Rule:</strong> ${escapeHtml(card.note)}
+              </div>`
+            : '';
+
+          const gradingHtml = r.isTemporaryDemo
+            ? `<div class="pt-3 border-t border-[#243248]">
+                <button
+                  id="btn-next-card"
+                  class="w-full py-4 px-6 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm sm:text-base shadow-lg transition-all"
+                >
+                  ${r.index + 1 >= total ? 'Finish Interactive Preview &rarr;' : 'Next Interactive Example &rarr;'}
+                </button>
+              </div>`
+            : `<div class="pt-3 border-t border-[#243248] space-y-2.5">
+                <span class="text-xs font-semibold uppercase tracking-wider text-[#94A3B8] block text-center">How did you do?</span>
+                <div class="grid grid-cols-2 gap-3">
+                  <button
+                    id="btn-grade-got-it"
+                    class="py-4 px-4 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#0B0F17] font-bold text-sm sm:text-base shadow transition-colors"
+                  >
+                    &#10003; Got It
                   </button>
-                  <button id="btn-play-answer-slow" class="px-3.5 py-2.5 rounded-xl bg-[#0B0F17] hover:bg-[#121826] border border-[#243248] text-xs font-semibold text-[#94A3B8] hover:text-white transition-colors">
-                    0.75&times; Slow
+                  <button
+                    id="btn-grade-review"
+                    class="py-4 px-4 rounded-xl bg-[#182234] hover:bg-[#F59E0B]/20 border border-[#F59E0B]/60 text-[#F59E0B] font-bold text-sm sm:text-base transition-colors"
+                  >
+                    &#8634; Need Practice
                   </button>
-                </div>`
-              : '';
+                </div>
+              </div>`;
 
           revealOrAnswerBlock = `
-            <div class="bg-[#182234] border border-[#38BDF8]/40 rounded-xl p-4 sm:p-5 space-y-4">
-              <div class="space-y-1">
+            <div class="pt-4 border-t border-[#243248] space-y-4">
+              <div class="space-y-1.5">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-[#22C55E]">Confirmed Answer</span>
-                <div class="text-lg sm:text-xl font-bold text-[#F8FAFC] leading-snug">${escapeHtml(card.back)}</div>
+                <div class="text-lg sm:text-xl font-bold text-[#F8FAFC] leading-snug">
+                  ${escapeHtml(card.back)}
+                </div>
+                ${answerAudioControls}
               </div>
-              ${speakAnswerHtml}
               ${noteHtml}
-            </div>
-
-            <div class="grid grid-cols-2 gap-3 pt-1">
-              <button
-                id="btn-grade-review"
-                class="py-4 px-4 rounded-xl bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/50 text-[#F59E0B] font-bold text-xs sm:text-sm transition-all"
-              >
-                Need More Practice
-              </button>
-              <button
-                id="btn-grade-got-it"
-                class="py-4 px-4 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#0B0F17] font-bold text-xs sm:text-sm shadow-lg transition-all"
-              >
-                Got It &rarr;
-              </button>
+              ${gradingHtml}
             </div>
           `;
         }
@@ -2065,66 +2664,137 @@ Generate a downloadable .json file following this exact schema:
             </span>
           </div>
 
+          ${contextBoxHtml}
+
           <div class="space-y-3">
-            <h2 class="text-xl sm:text-2xl font-bold text-[#F8FAFC] leading-snug">
-              ${escapeHtml(card.front)}
-            </h2>
+            ${visualCueHtml}
+            ${
+              hideTopHeadingForFillBlank
+                ? ''
+                : `<h2 class="text-xl sm:text-2xl font-bold text-[#F8FAFC] leading-snug">
+                    ${escapeHtml(card.front)}
+                  </h2>`
+            }
             ${promptAudioHtml}
           </div>
+
+          ${interactiveExerciseHtml}
 
           ${voiceBlock}
 
           ${revealOrAnswerBlock}
         `;
 
-        const btnPromptNorm = document.getElementById('btn-play-prompt-normal');
-        if (btnPromptNorm) {
-          btnPromptNorm.addEventListener('click', () => speakCardCue(card, 1.0));
-        }
+        // Interactive MCQ click handlers
+        stage.querySelectorAll('button[data-mcq-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-mcq-idx'));
+            const chosen = card.options[idx];
+            if (chosen === undefined) return;
+            r.mcqSelected = chosen;
+            r.revealed = true;
+            saveSessionSnapshot();
+            renderRunnerCard();
+            if (card.spoken_text || card.audio_file) {
+              speakCardCue(card, 1.0);
+            }
+          });
+        });
 
-        const btnPromptSlow = document.getElementById('btn-play-prompt-slow');
-        if (btnPromptSlow) {
-          btnPromptSlow.addEventListener('click', () => speakCardCue(card, 0.75));
-        }
+        // Interactive Match Pairs click handlers
+        stage.querySelectorAll('button[data-match-left]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-match-left'));
+            if (r.matchMatchedLefts.includes(idx)) return;
+            r.matchWrongPair = null;
+            r.matchLeftSelected = r.matchLeftSelected === idx ? null : idx;
+            renderRunnerCard();
+          });
+        });
 
-        const btnUnlockMic = document.getElementById('btn-unlock-mic');
-        if (btnUnlockMic) {
-          btnUnlockMic.addEventListener('click', async () => {
-            if (r.micProbeInFlight) return;
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-              showToast('Microphone recording is not supported in this browser.');
+        stage.querySelectorAll('button[data-match-right]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const rIdx = Number(btn.getAttribute('data-match-right'));
+            const rightItems =
+              r.matchShuffledRight.length === card.pairs.length
+                ? r.matchShuffledRight
+                : card.pairs.map((p, origIdx) => ({ text: p.right, origIdx }));
+            const rightObj = rightItems[rIdx];
+            if (!rightObj || r.matchMatchedLefts.includes(rightObj.origIdx)) return;
+
+            if (r.matchLeftSelected === null) {
+              showToast('Tap an item in the left column first.');
               return;
             }
-            saveState();
-            saveSessionSnapshot();
-            r.micProbeInFlight = true;
-            renderRunnerCard();
-            try {
-              const probeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-              probeStream.getTracks().forEach((t) => t.stop());
-              r.micPermissionState = 'granted';
-              r.micProbeInFlight = false;
-              renderRunnerCard();
-              showToast('Microphone enabled! Tap Record My Pronunciation whenever you are ready.');
-            } catch (err) {
-              r.micProbeInFlight = false;
-              if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
-                r.micPermissionState = 'denied';
+
+            const leftPair = card.pairs[r.matchLeftSelected];
+            if (!leftPair) return;
+
+            if (
+              rightObj.origIdx === r.matchLeftSelected ||
+              rightObj.text.trim().toLowerCase() === leftPair.right.trim().toLowerCase()
+            ) {
+              r.matchMatchedLefts = [...r.matchMatchedLefts, r.matchLeftSelected];
+              r.matchLeftSelected = null;
+              r.matchWrongPair = null;
+              speakCardCue({ spoken_text: `${leftPair.left} ... ${leftPair.right}` }, 1.0);
+              if (r.matchMatchedLefts.length >= card.pairs.length) {
+                r.revealed = true;
+                saveSessionSnapshot();
               }
               renderRunnerCard();
-              showToast('Please allow microphone access in your browser prompt to enable voice recording.');
+            } else {
+              const wrongLeft = r.matchLeftSelected;
+              r.matchWrongPair = { leftIdx: wrongLeft, rightIdx: rIdx };
+              r.matchLeftSelected = null;
+              renderRunnerCard();
+              setTimeout(() => {
+                if (state.screen === '2' && state.runner.matchWrongPair) {
+                  state.runner.matchWrongPair = null;
+                  renderRunnerCard();
+                }
+              }, 550);
+            }
+          });
+        });
+
+        // Interactive Fill-in-the-Blank handlers
+        stage.querySelectorAll('button[data-fill-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-fill-idx'));
+            const chosen = card.options[idx];
+            if (chosen === undefined) return;
+            r.fillSelected = chosen;
+            r.revealed = true;
+            saveSessionSnapshot();
+            renderRunnerCard();
+            if (card.spoken_text || card.audio_file) {
+              speakCardCue(card, 1.0);
+            }
+          });
+        });
+
+        const inputFill = document.getElementById('input-fill-blank');
+        if (inputFill) {
+          inputFill.addEventListener('input', (e) => {
+            r.fillInputValue = e.target.value;
+          });
+          inputFill.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              document.getElementById('btn-check-fill-blank')?.click();
             }
           });
         }
 
-        const btnRec = document.getElementById('btn-record-voice');
-        if (btnRec) {
-          btnRec.addEventListener('click', () => togglePronunciationRecording());
-        }
-
-        const btnReveal = document.getElementById('btn-reveal-answer');
-        if (btnReveal) {
-          btnReveal.addEventListener('click', () => {
+        const btnCheckFill = document.getElementById('btn-check-fill-blank');
+        if (btnCheckFill) {
+          btnCheckFill.addEventListener('click', () => {
+            const val = (document.getElementById('input-fill-blank')?.value || '').trim();
+            if (!val) {
+              showToast('Enter your answer first.');
+              return;
+            }
+            r.fillSelected = val;
             r.revealed = true;
             saveSessionSnapshot();
             renderRunnerCard();
@@ -2134,48 +2804,171 @@ Generate a downloadable .json file following this exact schema:
           });
         }
 
-        const btnAnsNorm = document.getElementById('btn-play-answer-normal');
-        if (btnAnsNorm) {
-          btnAnsNorm.addEventListener('click', () => speakCardCue(card, 1.0));
+        // Interactive Audio Order handlers
+        const btnPlaySeqNorm = document.getElementById('btn-play-seq-normal');
+        if (btnPlaySeqNorm) {
+          btnPlaySeqNorm.addEventListener('click', () => speakAudioSequence(card, 1.0));
         }
+
+        const btnPlaySeqSlow = document.getElementById('btn-play-seq-slow');
+        if (btnPlaySeqSlow) {
+          btnPlaySeqSlow.addEventListener('click', () => speakAudioSequence(card, 0.75));
+        }
+
+        const btnResetOrder = document.getElementById('btn-reset-order');
+        if (btnResetOrder) {
+          btnResetOrder.addEventListener('click', () => {
+            r.orderSelectedIndices = [];
+            renderRunnerCard();
+          });
+        }
+
+        stage.querySelectorAll('button[data-order-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-order-idx'));
+            if (Number.isNaN(idx)) return;
+            const existingPos = r.orderSelectedIndices.indexOf(idx);
+            if (existingPos >= 0) {
+              r.orderSelectedIndices = r.orderSelectedIndices.filter((i) => i !== idx);
+            } else {
+              r.orderSelectedIndices = [...r.orderSelectedIndices, idx];
+            }
+            renderRunnerCard();
+          });
+        });
+
+        const btnCheckOrder = document.getElementById('btn-check-order');
+        if (btnCheckOrder) {
+          btnCheckOrder.addEventListener('click', () => {
+            stopAllAudioPlayback();
+            r.orderChecked = true;
+            r.revealed = true;
+            saveSessionSnapshot();
+            renderRunnerCard();
+          });
+        }
+
+        // Interactive Classify handlers
+        const btnSpeakClassify = document.getElementById('btn-speak-classify-item');
+        if (btnSpeakClassify && card.items[r.classifyItemIdx]) {
+          btnSpeakClassify.addEventListener('click', () => {
+            speakCardCue({ spoken_text: card.items[r.classifyItemIdx].text }, 1.0);
+          });
+        }
+
+        stage.querySelectorAll('button[data-bucket-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (r.classifyFlash) return;
+            const bIdx = Number(btn.getAttribute('data-bucket-idx'));
+            const chosenBucket = card.buckets[bIdx];
+            const curItem = card.items[r.classifyItemIdx];
+            if (!chosenBucket || !curItem) return;
+
+            const isRight = chosenBucket.trim().toLowerCase() === curItem.bucket.trim().toLowerCase();
+            r.classifyFlash = { chosen: chosenBucket, isRight };
+            r.classifyResults = [
+              ...r.classifyResults,
+              { text: curItem.text, chosen: chosenBucket, correct: curItem.bucket, isRight }
+            ];
+            renderRunnerCard();
+            speakCardCue({ spoken_text: curItem.text }, 1.0);
+
+            setTimeout(() => {
+              if (state.screen !== '2') return;
+              state.runner.classifyFlash = null;
+              state.runner.classifyItemIdx += 1;
+              if (state.runner.classifyItemIdx >= card.items.length) {
+                state.runner.revealed = true;
+                saveSessionSnapshot();
+              }
+              renderRunnerCard();
+            }, 600);
+          });
+        });
+
+        const btnPromptNorm = document.getElementById('btn-play-prompt-normal');
+        if (btnPromptNorm) btnPromptNorm.addEventListener('click', () => speakCardCue(card, 1.0));
+
+        const btnPromptSlow = document.getElementById('btn-play-prompt-slow');
+        if (btnPromptSlow) btnPromptSlow.addEventListener('click', () => speakCardCue(card, 0.75));
+
+        const btnRecToggle = document.getElementById('btn-record-toggle');
+        if (btnRecToggle) {
+          btnRecToggle.addEventListener('click', () => {
+            if (state.runner.isRecording) stopVoiceRecording();
+            else startVoiceRecording();
+          });
+        }
+
+        const btnPlayMine = document.getElementById('btn-play-my-recording');
+        if (btnPlayMine) {
+          btnPlayMine.addEventListener('click', () => playRecordedClip());
+        }
+
+        const btnReveal = document.getElementById('btn-reveal-answer');
+        if (btnReveal) {
+          btnReveal.addEventListener('click', () => {
+            if (state.runner.isRecording) stopVoiceRecording();
+            state.runner.revealed = true;
+            saveSessionSnapshot();
+            renderRunnerCard();
+            if (card.spoken_text || card.audio_file) {
+              speakCardCue(card, 1.0);
+            }
+          });
+        }
+
+        const btnAnsNorm = document.getElementById('btn-play-answer-normal');
+        if (btnAnsNorm) btnAnsNorm.addEventListener('click', () => speakCardCue(card, 1.0));
 
         const btnAnsSlow = document.getElementById('btn-play-answer-slow');
-        if (btnAnsSlow) {
-          btnAnsSlow.addEventListener('click', () => speakCardCue(card, 0.75));
-        }
+        if (btnAnsSlow) btnAnsSlow.addEventListener('click', () => speakCardCue(card, 0.75));
 
-        const btnReview = document.getElementById('btn-grade-review');
-        if (btnReview) {
-          btnReview.addEventListener('click', () => gradeCurrentCard(false));
+        const btnNextCard = document.getElementById('btn-next-card');
+        if (btnNextCard) {
+          btnNextCard.addEventListener('click', () => {
+            stopAllAudioPlayback();
+            if (r.index + 1 >= r.queue.length) {
+              r.isTemporaryDemo = false;
+              showToast('Interactive preview finished! Ready to load your own lessons.');
+              navigateTo('1');
+            } else {
+              r.index += 1;
+              r.revealed = false;
+              renderRunnerCard();
+            }
+          });
         }
 
         const btnGotIt = document.getElementById('btn-grade-got-it');
-        if (btnGotIt) {
-          btnGotIt.addEventListener('click', () => gradeCurrentCard(true));
-        }
+        if (btnGotIt) btnGotIt.addEventListener('click', () => gradeCurrentCard(true));
+
+        const btnReview = document.getElementById('btn-grade-review');
+        if (btnReview) btnReview.addEventListener('click', () => gradeCurrentCard(false));
       }
 
-      function gradeCurrentCard(gotIt) {
-        stopAllAudioPlayback();
-        stopActiveRecordingStream();
-
+      function gradeCurrentCard(isMastered) {
         const r = state.runner;
+        if (r.isRecording) stopVoiceRecording();
+        stopAllAudioPlayback();
+
         const card = r.queue[r.index];
         const topic = card.topic || 'General';
-
         if (!r.topicStats[topic]) {
-          r.topicStats[topic] = { total: 0, gotIt: 0 };
+          r.topicStats[topic] = { mastered: 0, review: 0 };
         }
-        r.topicStats[topic].total += 1;
 
-        if (gotIt) {
-          state.cardProgress[card.id] = 'mastered';
+        if (isMastered) {
           r.sessionGotIt += 1;
-          r.topicStats[topic].gotIt += 1;
+          r.topicStats[topic].mastered += 1;
+          state.cardProgress[card.id] = 'mastered';
         } else {
-          state.cardProgress[card.id] = 'review';
           r.sessionReview += 1;
-          r.missedIds.push(card.id);
+          r.topicStats[topic].review += 1;
+          state.cardProgress[card.id] = 'review';
+          if (!r.missedIds.includes(card.id)) {
+            r.missedIds.push(card.id);
+          }
         }
 
         saveState();
@@ -2184,59 +2977,65 @@ Generate a downloadable .json file following this exact schema:
           URL.revokeObjectURL(r.tempClipUrl);
           r.tempClipUrl = null;
         }
-        r.autoPlayedClip = false;
 
-        if (r.index + 1 < r.queue.length) {
+        if (r.index + 1 >= r.queue.length) {
+          clearSessionSnapshot();
+          navigateTo('3');
+        } else {
           r.index += 1;
           r.revealed = false;
           saveSessionSnapshot();
           renderRunnerCard();
-        } else {
-          clearSessionSnapshot();
-          navigateTo('3');
         }
       }
 
       function renderScreen3() {
         const r = state.runner;
-        document.getElementById('s3-got-it-count').textContent = r.sessionGotIt;
-        document.getElementById('s3-review-count').textContent = r.sessionReview;
+        document.getElementById('s3-got-it-count').textContent = String(r.sessionGotIt);
+        document.getElementById('s3-review-count').textContent = String(r.sessionReview);
 
-        const breakdownEl = document.getElementById('s3-topic-breakdown');
-        const topics = Object.keys(r.topicStats);
-        breakdownEl.innerHTML = topics
-          .map((t) => {
-            const st = r.topicStats[t];
-            const pct = st.total > 0 ? Math.round((st.gotIt / st.total) * 100) : 0;
-            return `
-              <div class="bg-[#182234] border border-[#243248] rounded-xl p-3.5 space-y-2">
-                <div class="flex items-center justify-between text-xs sm:text-sm">
-                  <span class="font-semibold text-[#F8FAFC]">${escapeHtml(t)}</span>
-                  <span class="font-bold text-[#38BDF8]">${st.gotIt}/${st.total} (${pct}%)</span>
-                </div>
-                <div class="w-full h-1.5 bg-[#0B0F17] rounded-full overflow-hidden">
-                  <div class="h-full bg-[#22C55E]" style="width: ${pct}%"></div>
-                </div>
-              </div>
-            `;
-          })
-          .join('');
+        const total = r.sessionGotIt + r.sessionReview;
+        const pct = total > 0 ? Math.round((r.sessionGotIt / total) * 100) : 100;
+        document.getElementById('s3-title').textContent = pct >= 80 ? 'Awesome Session!' : 'Good Practice!';
+        document.getElementById('s3-subtitle').textContent = `You scored ${pct}% (${r.sessionGotIt}/${total} cards mastered).`;
 
-        const retryBtn = document.getElementById('btn-s3-retry-missed');
-        if (r.missedIds.length === 0) {
-          retryBtn.classList.add('hidden');
+        const breakdown = document.getElementById('s3-topic-breakdown');
+        const topicEntries = Object.entries(r.topicStats);
+        if (topicEntries.length === 0) {
+          breakdown.innerHTML = '<p class="text-xs text-[#64748B]">No topic stats recorded.</p>';
         } else {
-          retryBtn.classList.remove('hidden');
-          retryBtn.textContent = `Practice Missed Cards Only (${r.missedIds.length})`;
+          breakdown.innerHTML = topicEntries
+            .map(([topic, stats]) => {
+              const tTotal = stats.mastered + stats.review;
+              const tPct = tTotal > 0 ? Math.round((stats.mastered / tTotal) * 100) : 0;
+              return `
+                <div class="bg-[#182234] border border-[#243248] rounded-xl px-4 py-3 flex items-center justify-between gap-2">
+                  <span class="text-xs sm:text-sm font-semibold text-[#F8FAFC] truncate">${escapeHtml(topic)}</span>
+                  <span class="text-xs font-bold ${tPct >= 80 ? 'text-[#22C55E]' : 'text-[#F59E0B]'} shrink-0">
+                    ${stats.mastered}/${tTotal} (${tPct}%)
+                  </span>
+                </div>
+              `;
+            })
+            .join('');
+        }
+
+        const btnRetry = document.getElementById('btn-s3-retry-missed');
+        if (r.missedIds.length === 0) {
+          btnRetry.classList.add('hidden');
+        } else {
+          btnRetry.classList.remove('hidden');
+          btnRetry.textContent = `Practice Missed Cards Only (${r.missedIds.length})`;
         }
       }
 
       function renderScreen4() {
+        const hasCourses = state.courses && state.courses.length > 0;
         const existingWrap = document.getElementById('s4-existing-course-wrap');
         const newForm = document.getElementById('s4-new-course-form');
         const courseSelect = document.getElementById('s4-course-select');
 
-        if (state.courses.length === 0) {
+        if (!hasCourses) {
           existingWrap.classList.add('hidden');
           newForm.classList.remove('hidden');
         } else {
@@ -2244,181 +3043,157 @@ Generate a downloadable .json file following this exact schema:
           courseSelect.innerHTML = state.courses
             .map(
               (c) =>
-                `<option value="${escapeHtml(c.course_id)}" ${
-                  c.course_id === state.activeCourseId ? 'selected' : ''
-                }>${escapeHtml(c.course_name)} (${escapeHtml(c.language_code)})</option>`
+                `<option value="${escapeHtml(c.course_id)}" ${c.course_id === state.activeCourseId ? 'selected' : ''}>${escapeHtml(c.course_name)} (${escapeHtml(c.language_code)})</option>`
             )
             .join('');
         }
 
-        const dateInput = document.getElementById('s4-unit-date-input');
-        if (!dateInput.value) {
-          dateInput.value = new Date().toISOString().slice(0, 10);
+        // Track tabs in Screen 4
+        const btnDaily = document.getElementById('s4-track-daily');
+        const btnBook = document.getElementById('s4-track-book');
+        const promptBadge = document.getElementById('s4-prompt-badge');
+
+        if (state.s4Track === 'daily_session') {
+          btnDaily.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center bg-[#2563EB] text-white shadow';
+          btnBook.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center text-[#94A3B8] hover:text-white';
+          promptBadge.textContent = 'Classroom Notes Mode';
+        } else {
+          btnBook.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center bg-[#2563EB] text-white shadow';
+          btnDaily.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center text-[#94A3B8] hover:text-white';
+          promptBadge.textContent = 'Textbook Chapter Mode';
         }
 
-        const tabDaily = document.getElementById('s4-track-daily');
-        const tabBook = document.getElementById('s4-track-book');
-        [
-          { el: tabDaily, track: 'daily_session' },
-          { el: tabBook, track: 'book_unit' }
-        ].forEach(({ el, track }) => {
-          if (state.s4Track === track) {
-            el.className =
-              'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center bg-[#2563EB] text-white shadow';
-          } else {
-            el.className =
-              'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all text-center text-[#94A3B8] hover:text-white';
-          }
-        });
-
-        document.getElementById('s4-prompt-badge').textContent =
-          state.s4Track === 'daily_session' ? 'Classroom Notes Mode' : 'Textbook Chapter Mode';
+        const dateInput = document.getElementById('s4-unit-date-input');
+        if (dateInput && !dateInput.value) {
+          dateInput.value = new Date().toISOString().slice(0, 10);
+        }
 
         const course = getActiveCourse();
         const titleVal = document.getElementById('s4-unit-title-input').value;
         const dateVal = dateInput.value;
-        const promptPreview = document.getElementById('s4-prompt-preview');
-        promptPreview.textContent =
+        const promptText =
           state.s4Track === 'daily_session'
             ? generateClassroomPrompt(course, titleVal, dateVal)
             : generateTextbookPrompt(course, titleVal, dateVal);
+        document.getElementById('s4-prompt-preview').textContent = promptText;
 
-        const stagedBox = document.getElementById('s4-staged-upload-box');
-        if (state.stagedUpload) {
-          stagedBox.classList.remove('hidden');
-          document.getElementById('s4-staged-file-name').textContent = state.stagedUpload.fileName || '';
-          const btnStagedDaily = document.getElementById('btn-staged-track-daily');
-          const btnStagedBook = document.getElementById('btn-staged-track-book');
-          if (state.stagedUpload.kind === 'backup') {
-            document.getElementById('s4-staged-summary').textContent = state.stagedUpload.summary;
-            document.getElementById('s4-staged-topics').innerHTML = '';
-            btnStagedDaily.classList.add('hidden');
-            btnStagedBook.classList.add('hidden');
-          } else {
-            btnStagedDaily.classList.remove('hidden');
-            btnStagedBook.classList.remove('hidden');
-            const isBook = state.stagedUpload.unitTrack === 'book_unit';
-            btnStagedDaily.className = `px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-              !isBook
-                ? 'bg-[#2563EB] border-[#2563EB] text-white'
-                : 'bg-[#0B0F17] border-[#243248] text-[#94A3B8] hover:text-white'
-            }`;
-            btnStagedBook.className = `px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
-              isBook
-                ? 'bg-[#2563EB] border-[#2563EB] text-white'
-                : 'bg-[#0B0F17] border-[#243248] text-[#94A3B8] hover:text-white'
-            }`;
-            const trackLabel = isBook ? 'Textbook' : 'Classroom';
-            document.getElementById('s4-staged-summary').textContent =
-              `${state.stagedUpload.unitTitle} (${trackLabel} • ${state.stagedUpload.cardCount} cards)`;
-            document.getElementById('s4-staged-topics').innerHTML = (state.stagedUpload.topics || [])
-              .map(
-                (t) =>
-                  `<span class="text-[11px] px-2 py-0.5 rounded-md bg-[#0B0F17] text-[#38BDF8] border border-[#243248]">${escapeHtml(t)}</span>`
-              )
-              .join('');
-          }
-        } else {
-          stagedBox.classList.add('hidden');
-        }
+        renderStagedUploadBox();
 
+        // Loaded Lessons List
         const lessonsList = document.getElementById('s4-lessons-list');
         const countBadge = document.getElementById('s4-lesson-count-badge');
         const practiceCtaWrap = document.getElementById('s4-practice-cta-wrap');
+        const units = (course && course.units) || [];
 
-        if (!course || !course.units || course.units.length === 0) {
-          countBadge.textContent = '0 units';
-          lessonsList.innerHTML = `<p class="text-xs text-[#94A3B8] py-2">No lessons added yet. Copy the extraction prompt above or upload your confirmed .json file.</p>`;
+        countBadge.textContent = `${units.length} unit${units.length === 1 ? '' : 's'}`;
+
+        if (units.length === 0) {
+          lessonsList.innerHTML =
+            '<p class="text-xs text-[#64748B] text-center py-3">No lessons uploaded to this course yet. Follow Steps 1 &amp; 2 above to import your first .json lesson.</p>';
           practiceCtaWrap.classList.add('hidden');
-          return;
-        }
+        } else {
+          practiceCtaWrap.classList.remove('hidden');
+          const totalCards = units.reduce((acc, u) => acc + (u.cards ? u.cards.length : 0), 0);
+          document.getElementById('s4-start-practice-label').textContent = `Start Practice Drill (${totalCards} cards)`;
 
-        countBadge.textContent = `${course.units.length} ${course.units.length === 1 ? 'unit' : 'units'}`;
-        practiceCtaWrap.classList.remove('hidden');
+          lessonsList.innerHTML = units
+            .map((u) => {
+              const topics = Array.from(new Set((u.cards || []).map((c) => c.topic || 'General')));
+              const trackBadge =
+                u.track === 'book_unit'
+                  ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-[#A855F7]/15 text-[#C084FC] border border-[#A855F7]/30">Textbook</span>'
+                  : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">Classroom</span>';
 
-        lessonsList.innerHTML = course.units
-          .map((u) => {
-            const unitTopics = Array.from(
-              new Set((u.cards || []).map((c) => (c.topic || '').trim()).filter(Boolean))
-            );
-            const topicsHtml =
-              unitTopics.length > 0
-                ? `<div class="flex flex-wrap gap-1.5 mt-2">
-                    ${unitTopics
-                      .map(
-                        (t) =>
-                          `<span class="text-[11px] px-2 py-0.5 rounded-md bg-[#0B0F17] text-[#94A3B8] border border-[#243248]">${escapeHtml(t)}</span>`
-                      )
-                      .join('')}
-                  </div>`
-                : '';
-            return `
-            <div class="bg-[#182234] border border-[#243248] rounded-xl p-3.5 flex items-start justify-between gap-3">
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2">
-                  <span class="font-semibold text-sm text-[#F8FAFC] truncate">${escapeHtml(u.title)}</span>
-                  <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0B0F17] text-[#38BDF8] border border-[#243248]">
-                    ${u.track === 'book_unit' ? 'Textbook' : 'Classroom'}
-                  </span>
+              const topicPills = topics
+                .map(
+                  (t) =>
+                    `<span class="px-2.5 py-0.5 rounded-full text-[11px] bg-[#0B0F17] border border-[#243248] text-[#94A3B8]">${escapeHtml(t)}</span>`
+                )
+                .join('');
+
+              return `
+                <div class="bg-[#182234] border border-[#243248] rounded-xl p-4 space-y-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="space-y-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-bold text-sm sm:text-base text-[#F8FAFC]">${escapeHtml(u.title)}</span>
+                        ${trackBadge}
+                      </div>
+                      <div class="text-xs text-[#94A3B8]">${u.cards.length} cards &bull; ${escapeHtml(u.date || '')}</div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        data-practice-unit="${escapeHtml(u.id)}"
+                        class="px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors"
+                      >
+                        Practice
+                      </button>
+                      <button
+                        type="button"
+                        data-delete-unit="${escapeHtml(u.id)}"
+                        aria-label="Delete lesson"
+                        class="px-2.5 py-2 rounded-lg bg-[#0B0F17] hover:bg-[#EF4444]/20 border border-[#243248] text-xs font-bold text-[#94A3B8] hover:text-[#EF4444] transition-colors"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5 pt-1">${topicPills}</div>
                 </div>
-                <p class="text-xs text-[#94A3B8] mt-0.5">${u.cards ? u.cards.length : 0} cards ${
-              u.date ? '• ' + escapeHtml(u.date) : ''
-            }</p>
-                ${topicsHtml}
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button data-practice-unit="${escapeHtml(u.unit_id)}" data-practice-track="${escapeHtml(
-              u.track
-            )}" class="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold">
-                  Practice
-                </button>
-                <button data-delete-unit="${escapeHtml(
-                  u.unit_id
-                )}" class="px-2.5 py-1.5 rounded-lg bg-[#0B0F17] hover:bg-[#EF4444]/20 border border-[#243248] text-xs text-[#94A3B8] hover:text-[#EF4444]">
-                  &times;
-                </button>
-              </div>
-            </div>
-          `;
-          })
-          .join('');
+              `;
+            })
+            .join('');
 
-        lessonsList.querySelectorAll('button[data-practice-unit]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            state.activeTrack = btn.getAttribute('data-practice-track');
-            state.selectedUnitId = btn.getAttribute('data-practice-unit');
-            state.selectedTopic = 'ALL';
-            saveState();
-            startPracticeSession();
+          lessonsList.querySelectorAll('button[data-practice-unit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const uid = btn.getAttribute('data-practice-unit');
+              const targetUnit = units.find((u) => u.id === uid);
+              if (targetUnit) {
+                state.activeTrack = targetUnit.track;
+                state.selectedUnitId = targetUnit.id;
+                state.selectedTopic = 'ALL';
+                saveState();
+                startPracticeSession();
+              }
+            });
           });
-        });
 
-        lessonsList.querySelectorAll('button[data-delete-unit]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const uid = btn.getAttribute('data-delete-unit');
-            course.units = course.units.filter((u) => u.unit_id !== uid);
-            saveState();
-            renderScreen4();
-            showToast('Lesson removed.');
+          lessonsList.querySelectorAll('button[data-delete-unit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const uid = btn.getAttribute('data-delete-unit');
+              course.units = course.units.filter((u) => u.id !== uid);
+              if (state.selectedUnitId === uid) {
+                state.selectedUnitId = 'ALL';
+              }
+              saveState();
+              renderScreen4();
+              showToast('Lesson removed.');
+            });
           });
-        });
+        }
       }
 
       function bindEvents() {
         document.getElementById('brand-home').addEventListener('click', () => navigateTo('1'));
         document.getElementById('nav-create-top').addEventListener('click', () => navigateTo('4'));
+
+        // Zero-state CTAs
         document.getElementById('btn-zero-create').addEventListener('click', () => navigateTo('4'));
         document.getElementById('btn-zero-sample').addEventListener('click', () => {
-          buildUserUploadedTryOutPack();
-          startPracticeSession();
+          if (loadFullSamplePack('daily_session')) {
+            navigateTo('1');
+          }
         });
 
+        // Screen 1 controls
         document.getElementById('s1-course-select').addEventListener('change', (e) => {
           state.activeCourseId = e.target.value;
           state.selectedUnitId = 'ALL';
           state.selectedTopic = 'ALL';
           saveState();
           renderScreen1();
+          updateHeaderSubtitle();
         });
 
         document.getElementById('tab-track-daily').addEventListener('click', () => {
@@ -2444,33 +3219,51 @@ Generate a downloadable .json file following this exact schema:
           renderScreen1();
         });
 
+        document.getElementById('s1-topic-chips').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-topic]');
+          if (!btn) return;
+          state.selectedTopic = btn.getAttribute('data-topic');
+          saveState();
+          renderScreen1();
+        });
+
         document.getElementById('btn-s1-add-lesson-track').addEventListener('click', () => {
           state.s4Track = state.activeTrack;
           navigateTo('4');
         });
 
         document.getElementById('btn-s1-try-sample-track').addEventListener('click', () => {
-          buildUserUploadedTryOutPack();
+          if (loadFullSamplePack(state.activeTrack)) {
+            renderScreen1();
+          }
+        });
+
+        document.getElementById('btn-start-practice').addEventListener('click', () => {
           startPracticeSession();
         });
 
-        document.getElementById('btn-start-practice').addEventListener('click', () => startPracticeSession());
-
+        // Screen 2 Runner Exit
         document.getElementById('btn-runner-exit').addEventListener('click', () => {
-          clearSessionSnapshot();
+          state.runner.isTemporaryDemo = false;
           navigateTo('1');
         });
 
+        // Screen 3 Summary Controls
         document.getElementById('btn-s3-retry-missed').addEventListener('click', () => {
           const missedSet = new Set(state.runner.missedIds);
           const missedCards = state.runner.queue.filter((c) => missedSet.has(c.id));
           if (missedCards.length > 0) {
             startPracticeSession(missedCards);
+          } else {
+            navigateTo('1');
           }
         });
 
-        document.getElementById('btn-s3-home').addEventListener('click', () => navigateTo('1'));
+        document.getElementById('btn-s3-home').addEventListener('click', () => {
+          navigateTo('1');
+        });
 
+        // Screen 4 Create & Import Controls
         document.getElementById('btn-s4-back').addEventListener('click', () => navigateTo('1'));
 
         document.getElementById('btn-s4-toggle-new-course').addEventListener('click', () => {
@@ -2484,15 +3277,15 @@ Generate a downloadable .json file following this exact schema:
         document.getElementById('btn-s4-save-course').addEventListener('click', () => {
           const nameInput = document.getElementById('s4-new-course-name');
           const langSelect = document.getElementById('s4-new-course-lang');
-          const name = nameInput.value.trim();
-          if (!name) {
-            showToast('Please enter a course name.');
+          const courseName = (nameInput.value || '').trim();
+          if (!courseName) {
+            showToast('Please enter a course name (e.g., Spanish A1).');
             return;
           }
           const newCourse = {
-            course_id: 'course_' + Date.now(),
-            course_name: name,
-            language_code: langSelect.value,
+            course_id: `course_${Date.now()}`,
+            course_name: courseName,
+            language_code: langSelect.value || 'es-ES',
             units: []
           };
           state.courses.push(newCourse);
@@ -2501,61 +3294,60 @@ Generate a downloadable .json file following this exact schema:
           document.getElementById('s4-new-course-form').classList.add('hidden');
           saveState();
           renderScreen4();
-          showToast(`Created course "${name}".`);
+          updateHeaderSubtitle();
+          showToast(`Created course "${courseName}".`);
         });
 
         document.getElementById('s4-course-select').addEventListener('change', (e) => {
           state.activeCourseId = e.target.value;
           saveState();
           renderScreen4();
+          updateHeaderSubtitle();
         });
 
         document.getElementById('s4-track-daily').addEventListener('click', () => {
           state.s4Track = 'daily_session';
-          const titleEl = document.getElementById('s4-unit-title-input');
-          if (!titleEl.value.trim() || titleEl.value.trim() === 'Unit 1') {
-            titleEl.value = 'Day 1';
-          }
-          if (state.stagedUpload && state.stagedUpload.kind === 'unit') {
-            state.stagedUpload.unitTrack = 'daily_session';
+          const titleInput = document.getElementById('s4-unit-title-input');
+          if (titleInput && titleInput.value.trim() === 'Unit 1') {
+            titleInput.value = 'Day 1';
           }
           renderScreen4();
         });
 
         document.getElementById('s4-track-book').addEventListener('click', () => {
           state.s4Track = 'book_unit';
-          const titleEl = document.getElementById('s4-unit-title-input');
-          if (!titleEl.value.trim() || titleEl.value.trim() === 'Day 1') {
-            titleEl.value = 'Unit 1';
-          }
-          if (state.stagedUpload && state.stagedUpload.kind === 'unit') {
-            state.stagedUpload.unitTrack = 'book_unit';
+          const titleInput = document.getElementById('s4-unit-title-input');
+          if (titleInput && titleInput.value.trim() === 'Day 1') {
+            titleInput.value = 'Unit 1';
           }
           renderScreen4();
         });
 
         document.getElementById('s4-unit-title-input').addEventListener('input', (e) => {
-          if (state.stagedUpload && state.stagedUpload.kind === 'unit') {
-            state.stagedUpload.unitTitle = e.target.value.trim() || 'Untitled Lesson';
-            state.stagedUpload.hasCustomTitle = true;
+          const val = e.target.value.trim();
+          if (state.stagedUpload && val) {
+            state.stagedUpload.unitTitle = val;
+            renderStagedUploadBox();
           }
           renderScreen4();
         });
-        document.getElementById('s4-unit-date-input').addEventListener('change', () => renderScreen4());
 
-        document.getElementById('btn-copy-ai-prompt').addEventListener('click', () => {
-          const course = getActiveCourse();
-          const titleVal = document.getElementById('s4-unit-title-input').value;
-          const dateVal = document.getElementById('s4-unit-date-input').value;
-          const promptText =
-            state.s4Track === 'daily_session'
-              ? generateClassroomPrompt(course, titleVal, dateVal)
-              : generateTextbookPrompt(course, titleVal, dateVal);
-          if (copyToClipboard(promptText)) {
+        document.getElementById('s4-unit-date-input').addEventListener('change', (e) => {
+          if (state.stagedUpload && e.target.value) {
+            state.stagedUpload.unitDate = e.target.value;
+          }
+          renderScreen4();
+        });
+
+        document.getElementById('btn-copy-ai-prompt').addEventListener('click', async () => {
+          const promptText = document.getElementById('s4-prompt-preview').textContent;
+          try {
+            await navigator.clipboard.writeText(promptText);
             showToast('Extraction prompt copied! Paste it into Gemini, Claude, or ChatGPT.');
-          } else {
-            document.getElementById('s4-prompt-preview').classList.remove('hidden');
-            showToast('Prompt shown below — select and copy it.');
+          } catch (e) {
+            const pre = document.getElementById('s4-prompt-preview');
+            pre.classList.remove('hidden');
+            showToast('Select and copy the prompt shown below.');
           }
         });
 
@@ -2563,6 +3355,7 @@ Generate a downloadable .json file following this exact schema:
           document.getElementById('s4-prompt-preview').classList.toggle('hidden');
         });
 
+        // Step 2: Upload .json file & stage for review
         const fileInput = document.getElementById('s4-json-file-input');
         document.getElementById('btn-upload-json-file').addEventListener('click', () => {
           fileInput.value = '';
@@ -2572,43 +3365,54 @@ Generate a downloadable .json file following this exact schema:
         fileInput.addEventListener('change', (e) => {
           const file = e.target.files && e.target.files[0];
           if (!file) return;
-          const enteredTitle = document.getElementById('s4-unit-title-input').value.trim();
-          const isDefaultPlaceholder = enteredTitle === 'Day 1';
-          const isCustomTitle = enteredTitle.length > 0 && !isDefaultPlaceholder;
           const reader = new FileReader();
           reader.onload = (ev) => {
-            const staged = parseAndValidateJsonUpload(ev.target.result, file.name, {
+            const content = ev.target.result;
+            const titleBox = document.getElementById('s4-unit-title-input');
+            const enteredTitle = (titleBox?.value || '').trim();
+            const isDefaultPlaceholder =
+              (state.s4Track === 'daily_session' && enteredTitle === 'Day 1') ||
+              (state.s4Track === 'book_unit' && enteredTitle === 'Unit 1');
+            const overrides = {
               track: state.s4Track,
-              title: enteredTitle,
-              hasCustomTitle: isCustomTitle
-            });
+              date: (document.getElementById('s4-unit-date-input')?.value || '').trim()
+            };
+            if (enteredTitle && !isDefaultPlaceholder) {
+              overrides.title = enteredTitle;
+            }
+            const staged = parseAndValidateJsonUpload(content, file.name, overrides);
             if (staged) {
-              staged.hasCustomTitle = isCustomTitle;
               state.stagedUpload = staged;
-              if (staged.kind === 'unit') {
-                state.s4Track = staged.unitTrack;
-                if (!isCustomTitle) {
-                  document.getElementById('s4-unit-title-input').value = staged.unitTitle;
-                }
+              if (titleBox && (!enteredTitle || isDefaultPlaceholder)) {
+                titleBox.value = staged.unitTitle;
               }
-              renderScreen4();
-              showToast(`Loaded "${file.name}" — review and tap Save Lesson to Course.`);
+              renderStagedUploadBox();
+              showToast(`Parsed "${staged.unitTitle}" (${staged.cards.length} cards). Tap "Save Lesson to Course" to confirm.`);
             }
           };
           reader.readAsText(file);
         });
 
+        document.getElementById('btn-staged-track-daily').addEventListener('click', () => {
+          if (!state.stagedUpload) return;
+          state.stagedUpload.track = 'daily_session';
+          state.s4Track = 'daily_session';
+          renderScreen4();
+        });
+
+        document.getElementById('btn-staged-track-book').addEventListener('click', () => {
+          if (!state.stagedUpload) return;
+          state.stagedUpload.track = 'book_unit';
+          state.s4Track = 'book_unit';
+          renderScreen4();
+        });
+
         document.getElementById('btn-save-staged-json').addEventListener('click', () => {
           if (!state.stagedUpload) return;
-          const chosenTrack =
-            state.stagedUpload.kind === 'unit' ? state.stagedUpload.unitTrack : state.s4Track;
-          const finalTitle = document.getElementById('s4-unit-title-input').value.trim();
-          const ok = importJsonText(state.stagedUpload.rawText, {
-            targetCourse: getActiveCourse(),
-            track: chosenTrack,
-            title: finalTitle,
-            hasCustomTitle: Boolean(finalTitle),
-            date: document.getElementById('s4-unit-date-input').value
+          const ok = importJsonText(state.stagedUpload.rawJson, {
+            track: state.stagedUpload.track,
+            title: state.stagedUpload.unitTitle,
+            date: state.stagedUpload.unitDate
           });
           if (ok) {
             state.stagedUpload = null;
@@ -2616,76 +3420,58 @@ Generate a downloadable .json file following this exact schema:
           }
         });
 
-        document.getElementById('btn-staged-track-daily').addEventListener('click', () => {
-          if (!state.stagedUpload || state.stagedUpload.kind !== 'unit') return;
-          state.stagedUpload.unitTrack = 'daily_session';
-          state.s4Track = 'daily_session';
-          renderScreen4();
-        });
-
-        document.getElementById('btn-staged-track-book').addEventListener('click', () => {
-          if (!state.stagedUpload || state.stagedUpload.kind !== 'unit') return;
-          state.stagedUpload.unitTrack = 'book_unit';
-          state.s4Track = 'book_unit';
-          renderScreen4();
-        });
-
         document.getElementById('btn-discard-staged-json').addEventListener('click', () => {
           state.stagedUpload = null;
-          renderScreen4();
-          showToast('Upload cancelled.');
+          renderStagedUploadBox();
+          showToast('Upload discarded.');
         });
 
         document.getElementById('btn-s4-start-practice').addEventListener('click', () => {
-          state.activeTrack = state.s4Track;
-          state.selectedUnitId = 'ALL';
-          state.selectedTopic = 'ALL';
-          startPracticeSession();
+          const course = getActiveCourse();
+          if (course && course.units && course.units.length > 0) {
+            const firstUnit = course.units[course.units.length - 1];
+            state.activeTrack = firstUnit.track;
+            state.selectedUnitId = 'ALL';
+            state.selectedTopic = 'ALL';
+            saveState();
+            startPracticeSession();
+          }
         });
 
         document.getElementById('btn-export-backup').addEventListener('click', () => {
-          const payload = JSON.stringify(
-            {
-              courses: state.courses,
-              activeCourseId: state.activeCourseId,
-              cardProgress: state.cardProgress
-            },
-            null,
-            2
-          );
-          const blob = new Blob([payload], { type: 'application/json' });
+          const backup = {
+            app: 'SaySo',
+            version: '1.1',
+            exported_at: new Date().toISOString(),
+            courses: state.courses,
+            cardProgress: state.cardProgress
+          };
+          const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `sayso_backup_${new Date().toISOString().slice(0, 10)}.json`;
-          document.body.appendChild(a);
+          a.download = `sayso_v1.1_backup_${new Date().toISOString().slice(0, 10)}.json`;
           a.click();
-          document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          showToast('Backup JSON exported!');
+          showToast('Full backup downloaded.');
         });
 
         document.getElementById('btn-s4-load-sample').addEventListener('click', () => {
-          buildUserUploadedTryOutPack();
-          renderScreen4();
+          if (loadFullSamplePack(state.s4Track || 'daily_session')) {
+            renderScreen4();
+          }
         });
 
-        document.getElementById('btn-reset-storage').addEventListener('click', async () => {
+        document.getElementById('btn-reset-storage').addEventListener('click', () => {
+          localStorage.removeItem(STORAGE_KEY);
+          clearSessionSnapshot();
           state.courses = [];
           state.activeCourseId = '';
-          state.selectedUnitId = 'ALL';
-          state.selectedTopic = 'ALL';
           state.cardProgress = {};
-          clearSessionSnapshot();
-          try {
-            localStorage.removeItem(STORAGE_KEY);
-          } catch (e) {}
-          try {
-            window.name = '';
-          } catch (e) {}
-          await saveStateToIDB(null);
-          showToast('Cleared all stored lessons. You can now upload your exact .json file cleanly.');
+          state.stagedUpload = null;
           renderScreen4();
+          updateHeaderSubtitle();
+          showToast('Local storage cleared.');
         });
 
         document.getElementById('toast-close').addEventListener('click', () => {
@@ -2697,29 +3483,45 @@ Generate a downloadable .json file following this exact schema:
         });
       }
 
-      window.addEventListener('DOMContentLoaded', async () => {
-        loadState();
-        await hydrateStateFromIDBIfNeeded();
-        await hydrateAudioUrls();
-        try {
-          if (navigator.permissions && navigator.permissions.query) {
-            const status = await navigator.permissions.query({ name: 'microphone' });
-            state.runner.micPermissionState = status.state || 'prompt';
-            status.onchange = () => {
-              state.runner.micPermissionState = status.state || 'prompt';
-              if (state.screen === '2') renderRunnerCard();
-            };
-          }
-        } catch (e) {
-          state.runner.micPermissionState = 'prompt';
-        }
+      // Bootstrap
+      async function init() {
         bindEvents();
-        if (await tryRestoreSessionSnapshot()) {
+        checkMicPermissionState();
+
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.getVoices();
+          window.speechSynthesis.onvoiceschanged = () => {
+            window.speechSynthesis.getVoices();
+          };
+        }
+
+        const loaded = loadState();
+        if (!loaded) {
+          const idbBackup = await loadStateBackupFromIDB();
+          if (idbBackup && Array.isArray(idbBackup.courses) && idbBackup.courses.length > 0) {
+            state.courses = idbBackup.courses;
+            state.activeCourseId = idbBackup.activeCourseId || idbBackup.courses[0].course_id;
+            state.activeTrack = idbBackup.activeTrack || 'daily_session';
+            state.selectedUnitId = idbBackup.selectedUnitId || 'ALL';
+            state.selectedTopic = idbBackup.selectedTopic || 'ALL';
+            state.cardProgress = idbBackup.cardProgress || {};
+            migrateStarterPackSchema();
+            saveState();
+          }
+        }
+
+        if (tryRestoreSessionSnapshot()) {
           navigateTo('2');
         } else {
           navigateTo('1');
         }
-      });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
     })();
   </script>
 </body>
